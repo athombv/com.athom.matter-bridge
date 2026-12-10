@@ -32,9 +32,6 @@ class TestThermostat {
         values: modes.map((id) => { return { id }; }),
       };
     }
-    if (modes?.includes('cool')) {
-      this.capabilitiesObj['target_temperature.cool'] = { value: 24.5, min: 5, max: 30, step: 0.5 };
-    }
   }
 
   async getDriver() {
@@ -179,22 +176,32 @@ test('thermostat synchronization does not override Homey schedules', { timeout: 
     }
   });
 
-  await t.test('local cooling-state updates do not command Homey', async () => {
-    combined.writes = [];
-    // The existing bridge has no cooling capability subscription; exercise its local Matter API.
-    await endpoint(combined).set({ thermostat: { occupiedCoolingSetpoint: 2550 } });
-    assert.equal(await read(combined, 'occupiedCoolingSetpoint'), 2550);
-    assert.deepEqual(combined.writes, []);
+  await t.test('cooling setpoint and limits start with target_temperature', async () => {
+    assert.equal(await read(combined, 'occupiedCoolingSetpoint'), 2150);
+    assert.equal(await read(combined, 'minCoolSetpointLimit'), 500);
+    assert.equal(await read(combined, 'maxCoolSetpointLimit'), 3000);
+    assert.equal(await read(combined, 'absMinCoolSetpointLimit'), 500);
+    assert.equal(await read(combined, 'absMaxCoolSetpointLimit'), 3000);
   });
 
-  for (const [attribute, capability, value] of [
-    ['occupiedHeatingSetpoint', 'target_temperature', 22.5],
-    ['occupiedCoolingSetpoint', 'target_temperature.cool', 24.5],
+  await t.test('Homey setpoint changes update both setpoints without commanding Homey', async () => {
+    combined.writes = [];
+    for (const value of [18.5, 26]) {
+      // report() asserts the cooling setpoint; the heating setpoint is checked below.
+      await report(combined, 'target_temperature', value, 'occupiedCoolingSetpoint', value * 100);
+      assert.equal(await read(combined, 'occupiedHeatingSetpoint'), value * 100);
+      assert.deepEqual(combined.writes, [], 'A Homey setpoint report must not command Homey');
+    }
+  });
+
+  for (const [attribute, value] of [
+    ['occupiedHeatingSetpoint', 22.5],
+    ['occupiedCoolingSetpoint', 24.5],
   ]) {
     await t.test(`controller ${attribute} writes preserve fractional temperatures`, async () => {
       combined.writes = [];
       await write(combined, attribute, value * 100);
-      assert.deepEqual(combined.writes, [{ capabilityId: capability, value }]);
+      assert.deepEqual(combined.writes, [{ capabilityId: 'target_temperature', value }]);
       assert.equal(await read(combined, attribute), value * 100);
     });
   }
