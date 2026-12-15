@@ -186,8 +186,10 @@ requires a structured failing test result with the expected assertion evidence (
 command-contract test). A title printed by a passing test is never evidence. Syntax errors, timeouts, and unrelated
 failures do not count as detection. Cases cover an unclassified attribute, a removed command contract,
 power scaling, lock polarity, fractional setpoints, a missing subscription callback, stale restored
-state, contradictory color modes, unknown booleans presented as known, inverted water alarms, and energy/battery/fan scaling. Logs and `mutations.json` stay in ignored artifacts. Run the
-unmodified public suite first: mutation failures are meaningful only with a passing baseline.
+state, inactive XY reports overwriting saturation, contradictory color modes, unknown booleans
+presented as known, inverted water alarms, and energy/battery/fan scaling. Logs and `mutations.json`
+stay in ignored artifacts. Run the unmodified public suite first. A passing baseline ensures the
+seeded defects explain the failures.
 
 ### Controller command reliability
 

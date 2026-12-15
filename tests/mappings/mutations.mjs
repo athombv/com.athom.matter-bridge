@@ -3,14 +3,22 @@ import { tmpdir } from 'node:os';
 import { spawn } from 'node:child_process';
 import { cp, mkdtemp, readFile, writeFile, mkdir, rm, symlink } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { TestEvidence } from './TestEvidence.mjs';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
-const artifacts = fileURLToPath(new URL('./artifacts/', import.meta.url));
+const artifacts = join(root, 'tests/mappings/artifacts');
 await mkdir(artifacts, { recursive: true });
 await rm(join(artifacts, 'mutations.json'), { force: true });
 const mutations = [
+  {
+    id: 'inactive-xy-overwrites-saturation',
+    mapping: 'light-extended-color',
+    suite: 'mapping-light-controls.test.mjs',
+    from: '...activeXy(),',
+    to: '...sourceXy(),',
+    testName: 'saturation reports preserve hue without publishing inactive XY coordinates',
+  },
   {
     id: 'movement-does-not-write-homey',
     mapping: 'light-extended-color',
@@ -178,7 +186,7 @@ for (const mutation of mutations) {
     await cp(join(root, 'tests'), join(directory, 'tests'), {
       recursive: true,
       filter: (path) => {
-        return !path.includes('/artifacts');
+        return resolve(path) !== artifacts;
       },
     });
     await symlink(join(root, 'node_modules'), join(directory, 'node_modules'), 'dir');
