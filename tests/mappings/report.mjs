@@ -75,6 +75,7 @@ const phases = [
   'existing on/off fan upgrades in place and handles official speed, off and unknown readings',
   'removing custom speed preserves a paired fan on/off endpoint',
   'independent light channels route full capability IDs and retain identity after restart',
+  'saturation reports preserve hue without publishing inactive XY coordinates',
   'energy and battery additions preserve existing socket endpoints and pairing',
   'battery percentage clamps limits without turning unknown into zero',
   'step and individual color commands reach Homey and propagate source rejections',

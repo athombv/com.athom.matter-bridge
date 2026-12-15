@@ -182,11 +182,13 @@ export class BridgeHarness {
       exchangeProvider: peer.exchangeProvider,
     });
     this.reports.clear();
-    this.subscription = await this.peer.interaction.subscribe({
+    // Share the direct protocol interaction with reads. Installing endpoint cache
+    // updates during rapid re-sharing can race the controller's peer teardown.
+    this.subscription = await this.readInteraction.subscribe({
       ...Subscribe({ attributes: [{}], minIntervalFloor: 0, maxIntervalCeiling: 60 }),
       updated: async (chunks) => {
         for await (const chunk of chunks) {
-          for (const report of chunk) {
+          for await (const report of chunk) {
             if (report.kind !== 'attr-value') {
               continue;
             }
@@ -249,8 +251,7 @@ export class BridgeHarness {
   async readRaw(paths = [{}]) {
     const result = [];
 
-    // Numeric protocol reads need no second mutation of the SDK's local endpoint tree. The
-    // subscription owns that tree; concurrent read/subscription mutations race during bulk adds.
+    // Both numeric reads and subscriptions run independently of the endpoint cache.
     for await (const chunk of this.readInteraction.read(Read({ attributes: paths }))) {
       for await (const report of chunk) {
         result.push(report);
@@ -355,6 +356,9 @@ export class BridgeHarness {
       },
       () => {
         return this.readInteraction?.close();
+      },
+      () => {
+        return this.peer?.stop();
       },
       () => {
         return this.controller?.peers.close();

@@ -7,6 +7,31 @@ const fixture = mappings.find((mapping) => {
   return mapping.id === 'light-extended-color';
 });
 
+test('saturation reports preserve hue without publishing inactive XY coordinates', async (t) => {
+  const lights = mappings.filter((mapping) => {
+    return mapping.id.includes('light-extended');
+  });
+  const harness = await BridgeHarness.create(lights);
+  t.after(async () => { await harness.close(); });
+
+  for (const light of lights) {
+    const endpoint = harness.endpoint(light.id, light.endpoints[0].id);
+    const device = harness.devices[light.id];
+    const capability = light.capabilitySuffix ? 'light_saturation.secondary' : 'light_saturation';
+    const x = await harness.read(endpoint, 'ColorControl', 'currentX');
+    const y = await harness.read(endpoint, 'ColorControl', 'currentY');
+
+    for (const [value, encoded] of [[0.25, 64], [0.75, 191], [0.5, 127]]) {
+      device.emit(capability, value);
+      await harness.expectReport(endpoint, 'ColorControl', 'currentSaturation', encoded);
+      assert.equal(await harness.read(endpoint, 'ColorControl', 'currentHue'), 127);
+      assert.equal(await harness.read(endpoint, 'ColorControl', 'currentX'), x);
+      assert.equal(await harness.read(endpoint, 'ColorControl', 'currentY'), y);
+    }
+    assert.deepEqual(device.writes, []);
+  }
+});
+
 test('normalized light temperatures use a realistic, reversible fallback range', { timeout: 45000 }, async (t) => {
   const harness = await BridgeHarness.create([fixture]);
   t.after(async () => {

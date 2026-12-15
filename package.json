@@ -10,7 +10,9 @@
     "test:mappings": "node --test tests/mapping-*.test.mjs",
     "test:mappings:backend": "node tests/mappings/backend.mjs",
     "test:mappings:report": "node tests/mappings/report.mjs",
-    "test:mappings:mutations": "node tests/mappings/mutations.mjs"
+    "test:mappings:mutations": "node tests/mappings/mutations.mjs",
+    "test:integration": "node scripts/integration/run.mjs test",
+    "shs": "node scripts/integration/run.mjs"
   },
   "dependencies": {
     "@matter/main": "0.18.0",
