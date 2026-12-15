@@ -23,6 +23,28 @@ The default smoke scenario checks:
 
 The runner uses a fresh generated seed, isolated network, and Docker volume for every test run. It saves both stdout and stderr and removes its controller, SHS container, network, and volume after success, assertion failure, setup failure, or an ordinary interrupt. Unique resource names permit tests in separate worktrees or concurrent runs. A persistent manual lab is independent of these test runs.
 
+## Combined compatibility report
+
+`npm run verify` adds the private Homey OS comparison to the public mapping contracts and the
+two native SHS scenarios, `mappings` and `roundtrip`. The two disposable SHS instances run in
+parallel. The other Docker scenarios run separately in CI. Use the requirements above and install
+the dependencies of the [pinned backend revision](../tests/mappings/README.md#commands) in its own checkout.
+
+```sh
+npm run verify -- --backend-path ../node-homey-os --backend-node /path/to/node24
+```
+
+The backend defaults to `../node-homey-os`. The adapter uses `HOMEY_BACKEND_NODE` or the current
+Node executable if no path is specified. To compare a different revision or tracked local edits,
+append `--allow-backend-revision-mismatch`. The report marks these comparisons as exploratory.
+
+Open the printed `output/verification/run-*/compatibility.md` path. Each run has fresh logs,
+the detailed protocol report, backend JSON with allowances, SHS image information, and per-device
+report and command counts. A missing variant, incomplete capability list, skipped test or failed
+stage makes the command exit nonzero. After a failure, use the linked log and rerun the individual
+stage to investigate. The [physical checklist](../tests/mappings/PHYSICAL-CHECKS.md) covers
+external controllers and real devices separately.
+
 ## Keep a backend running for manual testing
 
 ```sh
@@ -83,7 +105,7 @@ Each run prints its directory under ignored `output/integration/`. It contains:
 - `image.log`: image pull output, including the registry digest.
 - `homey-shs.log`: complete timestamped SHS and app stdout/stderr, including startup.
 
-The `SHS Integration` GitHub workflow runs `smoke`, `fixtures`, `devices`, `reshare`, `power`, `restart`, `color-temperature`, and `roundtrip` in separate fresh environments on relevant pull requests and manual dispatch, and uploads reports/logs even on failure. It uses the same runner and pulls `:latest` for each scenario, just like local testing. CI needs no secrets. Compare recorded image digests when comparing runs: a new release can change the backend between runs.
+The `SHS Integration` GitHub workflow runs `smoke`, `fixtures`, `devices`, `reshare`, `power`, `restart`, `color-temperature`, `roundtrip`, and `mappings` in separate fresh environments on relevant pull requests and manual dispatch, and uploads reports/logs even on failure. It uses the same runner and pulls `:latest` for each scenario, just like local testing. CI needs no secrets. Compare recorded image digests when comparing runs: a new release can change the backend between runs.
 
 SHS logs may include failed cloud, weather, update and outbound-IP requests because the backend is deliberately offline. Test success is based on device and protocol assertions, not an empty error log. Logs and protocol artifacts may contain ephemeral test tokens or pairing codes; keep them in ignored output or short-lived CI artifacts.
 
@@ -116,6 +138,7 @@ npm run test:integration -- --scenario power
 npm run test:integration -- --scenario restart
 npm run test:integration -- --scenario color-temperature
 npm run test:integration -- --scenario roundtrip
+npm run test:integration -- --scenario mappings
 ```
 
 - `fixtures` verifies all 28 SDK profiles through SHS: driver identity, class, capabilities, initial state, successful/rejected commands, read-only reports, declared temperature limits and valid boundary values, availability, and invalid-capability rejection. These checks establish simulator behavior independently of Matter mappings.
@@ -125,7 +148,8 @@ npm run test:integration -- --scenario roundtrip
 - `restart` guards current device state and labels after a Homey-managed app restart while preserving pairing and endpoint identity.
 - `color-temperature` guards the fallback range, source reports and controller commands for white and combined-color lights.
 - `power` verifies initial power conversion and a newly paired socket with an unknown reading, including live reports and an on/off command over the existing controller connection.
-- `roundtrip` pairs the bridge into SHS itself, imports all 28 fixture devices plus the root bridge device, and exercises 28 source-report contracts and 17 command paths through Homey's native Matter importer. The known smoke-report mismatch is explicitly reported as TODO (see below). It also checks driver rejection/recovery, exclusion of imported devices from the sharing list, and control/report recovery with unchanged imported device IDs after an app restart.
+- `mappings` creates one SDK fixture for each of the 81 mapping variants, imports them back into Homey, and checks every source capability and writable control.
+- `roundtrip` pairs the bridge into SHS itself, imports all 28 fixture devices plus the root bridge device, and exercises 28 source-report contracts and 17 command paths through Homey's native Matter importer. It also checks driver rejection/recovery, exclusion of imported devices from the sharing list, and control/report recovery with unchanged imported device IDs after an app restart.
 
 This is representative mapping coverage, not every combination or command. Every thermostat mode, all reverse command paths, restart restoration for the remaining device classes, and Matter reachability for unavailable devices still need dedicated scenarios. Fixture availability is currently asserted in Homey; do not infer bridge reachability coverage from it.
 
@@ -145,7 +169,12 @@ After restarting the app, the test allows up to three minutes for Homey's native
 
 The expectations explicitly account for Homey importing the bridge itself, mapping `alarm_occupancy` to `alarm_motion`, and numeric color/level quantization. The suite uses representative capabilities for each fixture; it does not assume every original capability is reproduced unchanged (for example, separate HVAC cooling targets). The original Matter.js scenarios remain responsible for their numeric protocol contracts.
 
-The smoke round trip exposes a missing `expressedState` update in the existing bridge: changing `smokeState` alone leaves Homey's imported alarm clear. This testing-only change does not alter production behavior. The smoke assertion still runs; only the observed `false` instead of `true` assertion is marked TODO. API errors and other mismatches fail normally. Once a separate production fix makes that assertion pass, the same test checks clearing the alarm too and passes without TODO. Pairing/importing the smoke device is always required, but a TODO smoke report is not counted as passing report coverage. Existing Matter.js tests remain unchanged.
+Smoke reports must both raise and clear the imported alarm. The `mappings` scenario also exercises
+intermediate brightness, hue, saturation, color temperature and fan speed. It checks that changing
+saturation alone preserves hue, switches HVAC mode to reach a separate cooling setpoint, and
+addresses electrical channels individually. It records the successful source capability IDs and
+reverse commands for each variant in `mappings.json`. These counts describe the manifest's
+capabilities, not every possible Matter command or combination of values.
 
 ## Synthetic data and publication boundary
 

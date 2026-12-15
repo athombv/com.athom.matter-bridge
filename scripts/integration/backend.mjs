@@ -1,8 +1,10 @@
+import { mappingProfiles } from './mapping-profiles.mjs';
 import { FIXTURE_APP_ID } from './config.mjs';
-import profiles from '../../tests/fixtures/homey-app/profiles.json' with { type: 'json' };
+import standardProfiles from '../../tests/fixtures/homey-app/profiles.json' with { type: 'json' };
 import { HomeyClient } from '../../tests/integration/support/HomeyClient.mjs';
 
 const [command, ...args] = process.argv.slice(2);
+const profiles = command === 'install' && args[0] === 'mappings' ? mappingProfiles : standardProfiles;
 const homey = new HomeyClient();
 await homey.connect();
 
@@ -11,7 +13,7 @@ switch (command) {
     await homey.install('/output/fixtures.tar.gz', { appId: FIXTURE_APP_ID, readyProperty: 'ready' });
     console.log('Installed fixture app is ready');
     for (const type of Object.keys(profiles)) {
-      await homey.createDevice(type, `Lab ${type}`);
+      await homey.createDevice(type, `Lab ${type}`, profiles[type]);
     }
     console.log(`Paired ${Object.keys(profiles).length} fixtures before starting the bridge`);
     await homey.install('/output/app.tar.gz');

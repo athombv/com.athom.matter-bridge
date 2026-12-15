@@ -1,6 +1,6 @@
 // Expectations are independent of bridge conversion helpers. Numeric values refer to Matter attributes.
 export const backendReference = {
-  revision: 'bafec2787531c8065e49622a73ed6a42f23b3669',
+  revision: '77f307c4ccfa8707f01cd032bede0261fcef5a39',
   library: 'packages/homey-local/lib/matter/data-model/cluster/library/',
   fixtures: 'packages/homey-local/test/matter/real-devices/assets/',
 };

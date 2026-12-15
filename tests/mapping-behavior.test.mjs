@@ -1,3 +1,4 @@
+import { artifacts } from './mappings/artifacts.mjs';
 import { SimulatedDevice } from './mappings/SimulatedDevice.mjs';
 import { MatterBridgeServer } from '../lib/MatterBridgeServer.mjs';
 import assert from 'node:assert/strict';
@@ -17,9 +18,9 @@ test('bridge mapping contracts through a Matter controller', { timeout: 600000 }
   const harness = await BridgeHarness.create(selected);
   t.after(async () => {
     try {
-      await mkdir(new URL('./mappings/artifacts/', import.meta.url), { recursive: true });
+      await mkdir(artifacts, { recursive: true });
       await writeFile(
-        new URL('./mappings/artifacts/surface.json', import.meta.url),
+        new URL('surface.json', artifacts),
         JSON.stringify(surface.report(), null, 2),
       );
     } finally {

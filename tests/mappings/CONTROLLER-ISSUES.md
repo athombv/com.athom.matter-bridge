@@ -6,6 +6,14 @@ Observed with Home Assistant 2026.9.2 and Matter Server 1.4.0, using the Matter.
 Adding bridged endpoints while already paired can cause `endpoint_added_callback` to raise
 `KeyError`; a reconnect may recover discovery and leave an unavailable duplicate entity.
 
+An isolated repeat on 15 December 2026 commissioned a bridge with four synthetic devices.
+The Home Assistant Matter integration received light saturation at 25%, 75% and 50% with
+hue held at 180°, sent a light-off command back to the driver, and received temperature,
+water and smoke updates. Adding 50 combined water and temperature devices reproduced
+the callback error. All 100 new sensor entities eventually became available and another
+water alarm update arrived. Eventual recovery alone does not establish error-free discovery.
+This check exercised the integration through Matter Server, without the frontend or physical devices.
+
 The inspected paths explain a possible event ordering:
 
 1. Matter Server's `WebSocketControllerHandler.ts` schedules `node_updated` through
@@ -47,10 +55,7 @@ A parallel Node 22 run of the 50-device addition test also exposed a Matter.js 0
 `ClientNodeInteraction.read` and its subscription callback feed `ClientStructure.mutate`, which
 updates shared pending endpoint ownership. The read overlapped ongoing discovery reports.
 
-The harness now uses the public `ClientInteraction` protocol API for explicit numeric reads on the
-commissioned controller's authenticated peer exchange provider. Subscriptions still pass through
-the ordinary client and maintain its endpoint tree. All descriptors, values, writes and commands
-still cross Matter transport; reads do not synthesize attributes, retry away structural exceptions,
-or mutate the same local tree a second time. This isolates protocol assertions from concurrent
-client-cache installation. It is not a fix for that SDK cache race or evidence that another
-controller cannot encounter it. The initial failing run and subsequent checks used synthetic devices.
+The harness uses the public `ClientInteraction` protocol API for numeric reads and subscriptions
+on the commissioned peer. Both cross Matter transport without installing concurrent endpoint
+cache updates. Shutdown keeps the controller socket open until the bridge has finished any
+final reports. The SDK cache race may still affect controllers that maintain their own tree.

@@ -115,26 +115,13 @@ test('Homey imports its own bridge and completes the driver/Matter round trip', 
   }, 12, 15000);
 
   for (const [type, capability, value, importedCapability = capability] of reports) {
-    await t.test(`${type}: source report reaches Matter copy`, async (reportTest) => {
+    await t.test(`${type}: source report reaches Matter copy`, async () => {
       await homey.control(byType[type], { operation: 'clear-commands' });
       await homey.report(byType[type], { [capability]: value });
 
-      try {
-        await eventually(`${type}/${capability} must reach ${importedCapability}`, async () => {
-          return await homey.value(copies[type].id, importedCapability);
-        }, value);
-      } catch (error) {
-        // Keep the production fix separate from this testing-only change. Only
-        // the observed smoke-state mismatch is TODO; API errors remain fatal.
-        const isKnownSmokeMismatch = type === 'alarm-smoke' && error.code === 'ERR_ASSERTION'
-          && error.actual === false && error.expected === true;
-
-        if (isKnownSmokeMismatch) {
-          reportTest.todo('Bridge updates smokeState but leaves expressedState normal; requires a separate production fix');
-        }
-
-        throw error;
-      }
+      await eventually(`${type}/${capability} must reach ${importedCapability}`, async () => {
+        return await homey.value(copies[type].id, importedCapability);
+      }, value);
 
       assert.deepEqual((await homey.fixture(byType[type])).commands, [], 'Reports must not feed back as driver commands');
 

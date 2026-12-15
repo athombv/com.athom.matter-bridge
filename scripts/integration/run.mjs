@@ -1,3 +1,4 @@
+import { mappingProfiles } from './mapping-profiles.mjs';
 import { spawn } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { createWriteStream } from 'node:fs';
@@ -149,14 +150,14 @@ async function build(state, ref) {
   await rm(staging, { recursive: true });
 
   const fixtureDirectory = join(state.directory, 'fixture-source');
-  await prepareFixtureApp(fixtureDirectory);
+  await prepareFixtureApp(fixtureDirectory, state.scenario === 'mappings' ? mappingProfiles : undefined);
   await run('homey', ['app', 'build'], { cwd: fixtureDirectory, log, quiet: true });
   await run('tar', ['-czf', join(state.directory, 'fixtures.tar.gz'), '-C', join(fixtureDirectory, '.homeybuild'), '.'], { quiet: true });
   await rm(fixtureDirectory, { recursive: true });
 }
 
 async function worker(state, parameters, { log, quiet = false, timeout = 180000 } = {}) {
-  await run('docker', ['run', '--rm', '--name', state.worker,
+  return await run('docker', ['run', '--rm', '--name', state.worker,
     '--label', `matter-bridge.integration=${owner}`, '--network', `container:${state.container}`,
     '--volume', `${root}:/workspace:ro`, '--volume', `${state.directory}:/output`,
     '--workdir', '/workspace', state.image, 'node', ...parameters,
@@ -185,7 +186,7 @@ async function start(state) {
     '--env', 'HOMEY_LOCAL_ADDRESS=127.0.0.1', '--env', 'HOMEY_APP_LOG_TO_CONSOLE=1',
     state.image], { quiet: true });
   console.log('Starting isolated SHS and installing the packaged app…');
-  await worker(state, ['scripts/integration/backend.mjs', 'install'], { log: join(state.directory, 'setup.log'), timeout: 300000 });
+  await worker(state, ['scripts/integration/backend.mjs', 'install', state.scenario], { log: join(state.directory, 'setup.log'), timeout: 300000 });
 }
 
 async function exposeLab(state) {
@@ -216,7 +217,7 @@ async function main() {
     console.log('npm run shs -- availability <name> <true|false>');
     console.log('npm run shs -- reject <name> <capability> <true|false>');
     console.log('npm run shs -- commands <name>');
-    console.log('npm run test:integration -- [--scenario smoke|reshare|fixtures|devices|power|restart|color-temperature|roundtrip] [--ref <git-ref>]');
+    console.log('npm run test:integration -- [--scenario smoke|reshare|fixtures|devices|power|restart|color-temperature|roundtrip|mappings] [--ref <git-ref>]');
     console.log('up also accepts --ref. Test runs are fresh and always cleaned up; up retains a separate lab.');
     return;
   }
@@ -264,7 +265,7 @@ async function main() {
     }
   }
 
-  if (!['smoke', 'reshare', 'fixtures', 'devices', 'power', 'restart', 'color-temperature', 'roundtrip'].includes(scenario)) {
+  if (!['smoke', 'reshare', 'fixtures', 'devices', 'power', 'restart', 'color-temperature', 'roundtrip', 'mappings'].includes(scenario)) {
     throw new Error(`Unknown scenario: ${scenario}`);
   }
 
@@ -283,8 +284,11 @@ async function main() {
 
   const id = `matter-bridge-${owner}-${randomUUID().slice(0, 8)}`;
   const state = {
-    container: id, network: id, volume: id, worker: `${id}-worker`, proxy: `${id}-proxy`,
-    directory: join(output, id), imageReference: process.env.HOMEY_SHS_IMAGE ?? SHS_IMAGE,
+    scenario, container: id, network: id, volume: id, worker: `${id}-worker`, proxy: `${id}-proxy`,
+    directory: command === 'test' && process.env.BRIDGE_VERIFICATION_DIR
+      ? join(process.env.BRIDGE_VERIFICATION_DIR, scenario)
+      : join(output, id),
+    imageReference: process.env.HOMEY_SHS_IMAGE ?? SHS_IMAGE,
   };
   await mkdir(state.directory);
   const startedAt = new Date().toISOString();
@@ -305,10 +309,14 @@ async function main() {
       console.log(`Lab ready at ${state.url}; driver-backed fixture devices are shared`);
     } else {
       console.log(`Running ${scenario} integration scenario…`);
-      await worker(state, ['--test', '--test-reporter=tap', '--test-reporter-destination=stdout',
+      const tap = await worker(state, ['--test', '--test-reporter=tap', '--test-reporter-destination=stdout',
         '--test-reporter=junit', '--test-reporter-destination=/output/results.xml',
         `tests/integration/${scenario}.test.mjs`,
-      ], { log: join(state.directory, 'tests.log'), timeout: scenario === 'roundtrip' ? 360000 : 180000 });
+      ], { log: join(state.directory, 'tests.log'), timeout: scenario === 'mappings' ? 600000 : 360000 });
+
+      if (!/^# pass [1-9]\d*$/m.test(tap) || !/^# skipped 0$/m.test(tap) || !/^# todo 0$/m.test(tap)) {
+        throw new Error('Expected completed integration tests without skips or TODOs');
+      }
     }
 
     if (interrupted) {

@@ -17,7 +17,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        scenario: [smoke, fixtures, devices, reshare, power, restart, color-temperature, roundtrip]
+        scenario: [smoke, fixtures, devices, reshare, power, restart, color-temperature, roundtrip, mappings]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -37,4 +37,5 @@ jobs:
           path: |
             output/integration/**/result.json
             output/integration/**/results.xml
+            output/integration/**/mappings.json
             output/integration/**/*.log

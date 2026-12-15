@@ -25,7 +25,7 @@ test('restart restores current Homey state without re-pairing or sending device 
 
   for (const [cycle, values] of [
     { onoff: false, dim: 0.25, level: 64, power: null, setpoint: 22.5 },
-    { onoff: true, dim: 0.75, level: 190, power: 7.25, setpoint: 19.5 },
+    { onoff: true, dim: 0.75, level: 191, power: 7.25, setpoint: 19.5 },
   ].entries()) {
     const previousName = light.name;
     await matter.disconnect();

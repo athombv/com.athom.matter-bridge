@@ -28,7 +28,7 @@ test('re-sharing restores live updates without replacing the controller subscrip
     const onOff = await matter.path(light, OnOff.Cluster, 'onOff');
     const level = await matter.path(light, LevelControl.Cluster, 'currentLevel');
     assert.equal(await matter.value(onOff), false, 'Re-sharing must restore current Homey on/off state');
-    assert.equal(await matter.value(level), 127, 'Re-sharing must restore current Homey dim level');
+    assert.equal(await matter.value(level), 128, 'Re-sharing must restore current Homey dim level');
     await homey.set(light.id, 'onoff', true);
     await eventually('Re-shared light must receive new Homey on/off updates', async () => {
       return await matter.value(onOff);

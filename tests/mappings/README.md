@@ -27,6 +27,8 @@ For a focused diagnostic run, set `MAPPING_CASE=socket` or a comma-separated lis
 Normal CI and acceptance runs must leave this variable unset. The acceptance report rejects
 `MAPPING_CASE` before running tests or replacing artifacts; use `npm run test:mappings` for filtered diagnostics.
 
+For a combined protocol, backend and Docker report, see [the verification command](../../docs/integration-testing.md#combined-compatibility-report).
+
 Run the optional backend comparison from this repository:
 
 ```sh
@@ -36,7 +38,7 @@ npm run test:mappings:backend -- \
 ```
 
 Install the backend's dependencies using its own documented setup first. The adapter requires Node
-24 and a clean tracked checkout at `bafec2787531c8065e49622a73ed6a42f23b3669`.
+24 and a clean tracked checkout at `77f307c4ccfa8707f01cd032bede0261fcef5a39`.
 `--allow-backend-revision-mismatch` explicitly permits an exploratory run against another revision
 or modified checkout; the result records that fact. It does not change the stored reference.
 Public CI does not require backend access, private dependencies, or Node 24.
@@ -68,8 +70,8 @@ remain subject to that controller's naming rules.
 The backend runs in a separate process with its own package resolution. The adapter executes its
 real device interview and `MatterDevice.onSetCapabilityValue` handlers. Only the transport is
 replaced. Reads, writes, commands, and subscription reports cross IPC as numeric paths and hex TLV
-payloads. Explicit reads use the numeric protocol API on the commissioned peer, while
-subscriptions own the controller endpoint cache (see the documented SDK structure race).
+payloads. Explicit reads and subscriptions share a numeric protocol interaction on the
+commissioned peer to avoid racing updates to the controller endpoint cache.
 Matter.js decodes controller reports; their schema re-encodes values to TLV without unit
 conversion or JSON number coercion. List assembly is handled by Matter.js. This is lossless for
 modeled attribute values, not a byte-for-byte network packet capture.
@@ -289,7 +291,7 @@ duration conversion.
 
 ### Official capabilities and independent channels
 
-`tests/fixtures/official-capabilities.json` records the implemented bases from homey-lib 2.52.2
+`tests/fixtures/official-capabilities.json` records the implemented bases from homey-lib 2.55.0
 installed with the pinned backend, including source paths and reference revision. Coverage validation
 permits bases from this catalog and the verified Homey OS extensions recorded separately in
 `tests/fixtures/homey-os-capabilities.json`. Eligibility does not imply that a mapping exists;

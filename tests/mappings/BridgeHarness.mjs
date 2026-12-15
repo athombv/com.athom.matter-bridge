@@ -185,7 +185,7 @@ export class BridgeHarness {
     // Share the direct protocol interaction with reads. Installing endpoint cache
     // updates during rapid re-sharing can race the controller's peer teardown.
     this.subscription = await this.readInteraction.subscribe({
-      ...Subscribe({ attributes: [{}], minIntervalFloor: 0, maxIntervalCeiling: 60 }),
+      ...Subscribe({ attributes: [{}], minIntervalFloor: 0, maxIntervalCeiling: 60, keepSubscriptions: false }),
       updated: async (chunks) => {
         for await (const chunk of chunks) {
           for await (const report of chunk) {
@@ -360,14 +360,16 @@ export class BridgeHarness {
       () => {
         return this.peer?.stop();
       },
+      // The server can still be sending the final report after a re-share. Keep
+      // the controller socket open until the server has finished its exchanges.
+      () => {
+        return this.bridge?.stop();
+      },
       () => {
         return this.controller?.peers.close();
       },
       () => {
         return this.controller?.close();
-      },
-      () => {
-        return this.bridge?.stop();
       },
       () => {
         return Environment.default.runtime.close();

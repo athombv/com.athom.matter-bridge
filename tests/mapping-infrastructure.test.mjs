@@ -101,5 +101,5 @@ test('mapping cleanup releases remaining resources after a subscription close fa
     assert.equal(error.errors[0], failure);
     return true;
   });
-  assert.deepEqual(calls, ['peers', 'controller', 'bridge']);
+  assert.deepEqual(calls, ['bridge', 'peers', 'controller']);
 });

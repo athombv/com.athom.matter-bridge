@@ -117,6 +117,18 @@ Scan the QR Code in the terminal with e.g. Apple Home to perform the initial pai
 
 Download the latest *Matter Application Cluster Specification* from https://csa-iot.org/developer-resource/specifications-download-request/.
 
+## Verify compatibility with Homey OS
+
+Use Node 22.20, Homey CLI 4.4.4, local Linux Docker and a [prepared Homey OS checkout](tests/mappings/README.md).
+After `npm ci`, run the protocol contracts, backend comparison and both native SHS round trips together.
+
+```sh
+npm run verify -- --backend-path ../node-homey-os --backend-node /path/to/node24
+```
+
+With a sibling checkout and `HOMEY_BACKEND_NODE` set to the Node 24 executable, run `npm run verify`.
+The [testing guide](docs/integration-testing.md#combined-compatibility-report) explains the report and how to test a modified backend.
+
 ## Backend integration tests
 
 Run the installed app against disposable Homey SHS devices and a Matter controller with `npm run test:integration`. For a persistent local backend, device controls, focused regressions, and reports, see [the integration testing guide](docs/integration-testing.md).

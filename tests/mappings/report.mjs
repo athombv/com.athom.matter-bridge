@@ -1,3 +1,4 @@
+import { artifacts as directory } from './artifacts.mjs';
 import { run } from 'node:test';
 import { spec } from 'node:test/reporters';
 import { mkdir, writeFile, readFile, rm } from 'node:fs/promises';
@@ -10,7 +11,6 @@ if (process.env.MAPPING_CASE) {
   throw new Error('The acceptance report requires every mapping; unset MAPPING_CASE.');
 }
 
-const directory = new URL('./artifacts/', import.meta.url);
 const surfaceFile = new URL('surface.json', directory);
 await mkdir(directory, { recursive: true });
 await rm(surfaceFile, { force: true });
@@ -18,6 +18,7 @@ await rm(surfaceFile, { force: true });
 const evidence = new TestEvidence();
 let failed = false;
 const stream = run({
+  concurrency: 3,
   files: [
     fileURLToPath(new URL('../mapping-behavior.test.mjs', import.meta.url)),
     fileURLToPath(new URL('../mapping-inventory.test.mjs', import.meta.url)),
@@ -48,8 +49,11 @@ await new Promise((resolve, reject) => {
   stream.on('error', reject);
 });
 
-const summary = mappings.map((fixture) => {
-  return `| ${fixture.id} | ${evidence.require(fixture.id)} |`;
+const results = mappings.map(({ id }) => {
+  return { id, status: evidence.require(id) };
+});
+const summary = results.map(({ id, status }) => {
+  return `| ${id} | ${status} |`;
 });
 const coverage = await mappingCoverage();
 let surface = { counts: {}, entries: [] };
@@ -140,5 +144,6 @@ const report = [
   '',
 ].join('\n');
 await writeFile(new URL('report.md', directory), report);
+await writeFile(new URL('contracts.json', directory), JSON.stringify({ results }, null, 2));
 console.log(`Report: ${fileURLToPath(new URL('report.md', directory))}`);
 process.exitCode = failed ? 1 : 0;

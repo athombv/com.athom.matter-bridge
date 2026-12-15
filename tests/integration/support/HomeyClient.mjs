@@ -149,9 +149,7 @@ export class HomeyClient {
     return await HomeyAPI.createLocalAPI({ address: this.baseUrl, token: this.#token });
   }
 
-  async createDevice(type, name) {
-    const definition = profiles[type];
-
+  async createDevice(type, name, definition = profiles[type]) {
     if (!definition) {
       throw new Error(`Unknown device fixture: ${type}`);
     }
@@ -173,6 +171,11 @@ export class HomeyClient {
         const snapshot = await this.fixture(device);
 
         if (snapshot.initialized) {
+          if (definition.virtualClass) {
+            await this.request(`/manager/devices/device/${device.id}`, {
+              method: 'PUT', body: { virtualClass: definition.virtualClass },
+            });
+          }
           return device;
         }
 

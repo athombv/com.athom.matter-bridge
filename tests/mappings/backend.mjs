@@ -1,3 +1,4 @@
+import { artifacts } from './artifacts.mjs';
 import assert from 'node:assert/strict';
 import { fork, execFileSync } from 'node:child_process';
 import { once } from 'node:events';
@@ -160,9 +161,9 @@ try {
       console.error(`FAIL ${fixture.id}:`, error);
     }
   }
-  await mkdir(new URL('./artifacts/', import.meta.url), { recursive: true });
+  await mkdir(artifacts, { recursive: true });
   await writeFile(
-    new URL('./artifacts/backend.json', import.meta.url),
+    new URL('backend.json', artifacts),
     JSON.stringify(
       {
         timestamp: new Date().toISOString(),
