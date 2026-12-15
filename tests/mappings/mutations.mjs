@@ -106,6 +106,13 @@ const mutations = [
     evidence: 'lock-true/locked initial',
   },
   {
+    id: 'duplicate-shared-setpoint',
+    mapping: 'thermostat-off-heat-cool-auto',
+    from: 'sharedWrites.set(context.transaction, value);',
+    to: '// Mutated: forward both changes to the shared target.',
+    evidence: 'unexpected Homey write count for occupiedHeatingSetpoint',
+  },
+  {
     id: 'fractional-setpoint-loss',
     mapping: 'thermostat-off-heat',
     from: 'thermostat.occupiedHeatingSetpoint = Math.round(value * 100);',

@@ -142,6 +142,13 @@ export class CommandChecks {
         `${operation.name ?? operation.attribute} changed unrelated ${attribute.cluster}.${attribute.name}`,
       );
     }
+
+    // The value comparison above collapses repeated writes to the same capability.
+    assert.equal(
+      device.attempts - attempts,
+      Object.keys(operation.writes).length,
+      `${fixture.id}: unexpected Homey write count for ${operation.name ?? operation.attribute}`,
+    );
   }
 
   static outcomes(fixture, operation) {
