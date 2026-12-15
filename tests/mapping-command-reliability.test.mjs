@@ -224,7 +224,14 @@ test('scene recall applies stored source state and propagates Homey failures', {
   await harness.expectReport(endpoint, 'ColorControl', 'enhancedColorMode', 0);
   await harness.expectReport(endpoint, 'ColorControl', 'colorTemperatureMireds', 153);
   device.writes.length = 0;
-  await harness.invoke(endpoint, 'ScenesManagement', 'recallScene', { groupId: 0, sceneId: 1, transitionTime: 0 });
+  await harness.invoke(endpoint, 'ScenesManagement', 'recallScene', { groupId: 0, sceneId: 1, transitionTime: 750 });
+
+  for (const write of device.writes) {
+    if (write.capabilityId !== 'light_mode') {
+      assert.equal(write.opts?.duration, 750, 'Scene duration is already in milliseconds');
+    }
+  }
+
   await harness.expectReport(endpoint, 'OnOff', 'onOff', true);
   await harness.expectReport(endpoint, 'LevelControl', 'currentLevel', 128);
   await harness.expectReport(endpoint, 'ColorControl', 'enhancedColorMode', 2);

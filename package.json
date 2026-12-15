@@ -16,7 +16,7 @@
     "shs": "node scripts/integration/run.mjs"
   },
   "dependencies": {
-    "@matter/main": "0.18.0",
+    "@matter/main": "0.18.2",
     "homey-api": "3.19.4",
     "p-queue": "^9.0.0"
   },

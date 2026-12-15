@@ -73,7 +73,7 @@ const mutations = [
     id: 'discarded-light-transition-duration',
     mapping: 'light-extended-color',
     suite: 'mapping-light-controls.test.mjs',
-    from: 'write.opts = { duration: transitionTime * 100 };',
+    from: 'write.opts = { duration: durationMs };',
     to: 'write.opts = { duration: 0 };',
     evidence: 'moveToLevel/dim',
   },

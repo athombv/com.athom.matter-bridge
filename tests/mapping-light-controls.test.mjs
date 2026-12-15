@@ -99,3 +99,37 @@ test('light commands forward transition durations to the source in milliseconds'
   }));
   assert.deepEqual(harness.errors, []);
 });
+
+test('light feedback never echoes a dim command and explicit stops target the active mode', async (t) => {
+  const harness = await BridgeHarness.create([fixture]);
+  t.after(async () => { await harness.close(); });
+  const endpoint = harness.endpoint(fixture.id);
+  const device = harness.devices[fixture.id];
+  const options = { optionsMask: {}, optionsOverride: {} };
+
+  device.emit('onoff', false);
+  await harness.expectReport(endpoint, 'OnOff', 'onOff', false);
+  device.emit('onoff', true);
+  await harness.expectReport(endpoint, 'OnOff', 'onOff', true);
+  assert.deepEqual(device.writes, [], 'Off feedback must not write a second dim value');
+
+  await harness.invoke(endpoint, 'LevelControl', 'stop', options);
+  assert.deepEqual(device.writes, [{ capabilityId: 'dim', value: 0.5, opts: { duration: 0 } }]);
+
+  const stop = { ...options, moveMode: 0, rate: 0 };
+  const stopTemperature = { ...stop, colorTemperatureMinimumMireds: 153, colorTemperatureMaximumMireds: 400 };
+  device.writes.length = 0;
+  await harness.invoke(endpoint, 'ColorControl', 'moveColorTemperature', stopTemperature);
+  assert.deepEqual(device.writes, [], 'Inactive temperature stop must leave hue and saturation alone');
+  assert.equal(await harness.read(endpoint, 'ColorControl', 'colorMode'), 0);
+
+  device.emit('light_mode', 'temperature');
+  await harness.expectReport(endpoint, 'ColorControl', 'colorMode', 2);
+  await harness.invoke(endpoint, 'ColorControl', 'moveHue', stop);
+  await harness.invoke(endpoint, 'ColorControl', 'moveSaturation', stop);
+  assert.deepEqual(device.writes, [], 'Inactive hue and saturation stops must leave temperature alone');
+  assert.equal(await harness.read(endpoint, 'ColorControl', 'colorMode'), 2);
+
+  await harness.invoke(endpoint, 'ColorControl', 'moveColorTemperature', stopTemperature);
+  assert.deepEqual(device.writes, [{ capabilityId: 'light_temperature', value: 0.5, opts: { duration: 0 } }]);
+});

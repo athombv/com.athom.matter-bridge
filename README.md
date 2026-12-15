@@ -25,7 +25,7 @@ established connections and selected devices.
 ## Runtime and tests
 
 Requires Homey **12.9.0 or later**, the [Node.js 22 app baseline](https://apps.developer.homey.app/upgrade-guides/node-22).
-`homey-api` is pinned to **3.19.4** and Matter.js to **0.18.0**. Matter.js supports
+`homey-api` is pinned to **3.19.4** and Matter.js to **0.18.2**. Matter.js supports
 Node.js **22.13.0 or later** on the Node 22 release line; this upgrade was verified with **22.20.0**.
 `homey-api` declares Node.js 24 or later; using it on Node.js 22 is a deliberate,
 tested compatibility exception. Accept the npm engine warning without changing
