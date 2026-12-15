@@ -131,6 +131,10 @@ The [testing guide](docs/integration-testing.md#combined-compatibility-report) e
 
 ## Backend integration tests
 
+Two additional [integration scenarios](docs/integration-testing.md#upgrade-and-home-assistant-checks) run in CI.
+Use `npm run test:integration -- --scenario home-assistant` to exercise every mapping through Home Assistant.
+Use `npm run test:integration -- --scenario upgrade` to check a paired 0.9.2 installation after updating the app.
+
 Run the installed app against disposable Homey SHS devices and a Matter controller with `npm run test:integration`. For a persistent local backend, device controls, focused regressions, and reports, see [the integration testing guide](docs/integration-testing.md).
 
 Run `npm run test:integration -- --scenario roundtrip` to automatically pair the bridge back into the same SHS and test imported Homey devices against their original fixture drivers. Pairing and assertions use APIs; no UI is needed. The existing Matter.js controller scenarios remain separate.

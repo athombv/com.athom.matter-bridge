@@ -95,17 +95,31 @@ npm run shs -- up --ref origin/pr-40
 
 The re-sharing regression also asserts the first on/off and dim reads after recreation, before sending further source updates. This guards against stale persisted Matter values overriding the current Homey state (#33). Sharing explicitly fetches a fresh Homey device snapshot because capability subscriptions were detached while unshared.
 
+## Upgrade and Home Assistant checks
+
+```sh
+npm run test:integration -- --scenario upgrade
+npm run test:integration -- --scenario home-assistant
+```
+
+The upgrade test builds [the 0.9.2 release source](https://github.com/athombv/com.athom.matter-bridge/commit/23c30d576d70c06e6e0b1046565eb673b4d38cf6) and the candidate separately. The baseline commit must be in your local Git history. CI fetches full history for this job. The test pairs a controller with the baseline and shares a light, socket and thermostat. It installs the candidate over the existing app using the SHS developer installation API with settings retained. It checks the original fabric, bridge and device serials, endpoint numbers, selected devices, values, subscription updates and commands. This covers migration of stored app data. App Store delivery and signing are outside this test.
+
+The Home Assistant scenario packages every mapping in the [manifest](../tests/mappings/manifest.mjs) as a driver-backed fixture. It runs stock Home Assistant Core 2026.9.2 with Matter Server 1.4.0 inside the temporary SHS network. Docker provides Python and the Home Assistant dependencies. The runner installs the separate Matter Server lockfile in the run directory. No household installation, credentials or LAN pairing are needed.
+
+The test matches all devices by serial and endpoints by label. It checks initial and updated Matter attributes, selected HA entity states, exact driver write counts for commands and attribute writes, and native HA service calls. Source updates must never send a command back to a driver. The only discovery exception is an absent lock entity when the initial state is unknown (`lock-null`). HA may create it later. If the entity exists at discovery it must report unknown. The Matter values and both lock operations remain mandatory.
+
 ## Reports and troubleshooting
 
 Each run prints its directory under ignored `output/integration/`. It contains:
 
 - `result.json`: outcome, source commit/ref, dirty-worktree flag, requested image reference, resolved image ID/repository digests and timestamps.
-- `results.xml` and `tests.log`: JUnit and TAP results, including assertion failures.
+- Node scenarios save JUnit and TAP results in `results.xml` and `tests.log`.
+- Home Assistant saves probe output in `tests.log` and successful check counts, services and discovery exceptions in `home-assistant.json`.
 - `build.log` and `setup.log`: packaging and installation output.
 - `image.log`: image pull output, including the registry digest.
 - `homey-shs.log`: complete timestamped SHS and app stdout/stderr, including startup.
 
-The `SHS Integration` GitHub workflow runs `smoke`, `fixtures`, `devices`, `reshare`, `power`, `restart`, `color-temperature`, `roundtrip`, and `mappings` in separate fresh environments on relevant pull requests and manual dispatch, and uploads reports/logs even on failure. It uses the same runner and pulls `:latest` for each scenario, just like local testing. CI needs no secrets. Compare recorded image digests when comparing runs: a new release can change the backend between runs.
+The `SHS Integration` GitHub workflow runs `smoke`, `fixtures`, `devices`, `reshare`, `power`, `restart`, `color-temperature`, `roundtrip`, `mappings`, `upgrade` and `home-assistant` in separate fresh environments on relevant pull requests and manual dispatch, and uploads reports/logs even on failure. It uses the same runner and pulls `:latest` for each scenario, just like local testing. CI needs no secrets. Compare recorded image digests when comparing runs: a new release can change the backend between runs.
 
 SHS logs may include failed cloud, weather, update and outbound-IP requests because the backend is deliberately offline. Test success is based on device and protocol assertions, not an empty error log. Logs and protocol artifacts may contain ephemeral test tokens or pairing codes; keep them in ignored output or short-lived CI artifacts.
 

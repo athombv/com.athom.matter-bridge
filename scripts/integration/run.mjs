@@ -88,7 +88,7 @@ async function inspect(kind, name) {
 }
 
 async function cleanup(state) {
-  for (const name of [state.worker, state.proxy, state.container]) {
+  for (const name of [state.worker, state.proxy, ...(state.sidecars ?? []), state.container]) {
     const container = await inspect('container', name);
 
     if (container?.Config.Labels?.['matter-bridge.integration'] === owner) {
@@ -111,7 +111,7 @@ async function captureLogs(state) {
   }
 }
 
-async function build(state, ref) {
+async function buildApp(state, ref, filename) {
   const staging = join(state.directory, 'source');
   const log = join(state.directory, 'build.log');
   await mkdir(staging);
@@ -141,16 +141,28 @@ async function build(state, ref) {
   console.log(`Building app from ${ref ?? 'the working tree'}…`);
   await run('npm', ['ci', '--omit=dev', '--ignore-scripts'], { cwd: staging, log, quiet: true });
   await run('homey', ['app', 'build'], { cwd: staging, log, quiet: true });
-  await run('tar', ['-czf', join(state.directory, 'app.tar.gz'), '-C', join(staging, '.homeybuild'), '.'], { quiet: true });
-  state.source = {
+  await run('tar', ['-czf', join(state.directory, filename), '-C', join(staging, '.homeybuild'), '.'], { quiet: true });
+  const source = {
     ref: ref ?? 'working tree',
     commit: await run('git', ['rev-parse', ref ?? 'HEAD'], { quiet: true }),
     dirty: ref ? false : (await run('git', ['status', '--porcelain'], { quiet: true })).length > 0,
   };
   await rm(staging, { recursive: true });
 
+  return source;
+}
+
+async function build(state, ref) {
+  // The live 0.9.2 release predates the mapping changes and has no Git tag.
+  if (state.scenario === 'upgrade') {
+    state.baseline = await buildApp(state, '23c30d576d70c06e6e0b1046565eb673b4d38cf6', 'baseline.tar.gz');
+  }
+  state.source = await buildApp(state, ref, 'app.tar.gz');
+
+  const log = join(state.directory, 'build.log');
   const fixtureDirectory = join(state.directory, 'fixture-source');
-  await prepareFixtureApp(fixtureDirectory, state.scenario === 'mappings' ? mappingProfiles : undefined);
+  const allMappings = ['mappings', 'home-assistant'].includes(state.scenario);
+  await prepareFixtureApp(fixtureDirectory, allMappings ? mappingProfiles : undefined);
   await run('homey', ['app', 'build'], { cwd: fixtureDirectory, log, quiet: true });
   await run('tar', ['-czf', join(state.directory, 'fixtures.tar.gz'), '-C', join(fixtureDirectory, '.homeybuild'), '.'], { quiet: true });
   await rm(fixtureDirectory, { recursive: true });
@@ -189,6 +201,39 @@ async function start(state) {
   await worker(state, ['scripts/integration/backend.mjs', 'install', state.scenario], { log: join(state.directory, 'setup.log'), timeout: 300000 });
 }
 
+async function testHomeAssistant(state) {
+  const tests = join(root, 'tests/integration/home-assistant');
+  const log = join(state.directory, 'tests.log');
+  const server = join(state.directory, 'server');
+  await mkdir(server);
+  for (const filename of ['package.json', 'package-lock.json']) {
+    await cp(join(tests, 'server', filename), join(server, filename));
+  }
+  await run('npm', ['ci', '--ignore-scripts', '--no-audit', '--no-fund'], { cwd: server, log, quiet: true });
+  await worker(state, ['scripts/integration/backend.mjs', 'fixtures'], { log });
+
+  // All three processes share only the disposable SHS network namespace.
+  const network = ['--label', `matter-bridge.integration=${owner}`, '--network', `container:${state.container}`];
+  const driver = `${state.container}-driver`;
+  const controller = `${state.container}-controller`;
+  state.sidecars = [driver, controller];
+  await run('docker', ['run', '--detach', '--name', driver, ...network,
+    '--volume', `${root}:/workspace:ro`, '--volume', `${state.directory}:/output`, '--workdir', '/workspace',
+    state.image, 'node', 'tests/integration/home-assistant/driver.mjs'], { quiet: true });
+  await run('docker', ['run', '--detach', '--name', controller, ...network,
+    '--volume', `${server}:/server:ro`, state.image, 'node', '/server/node_modules/matter-server/dist/esm/MatterServer.js',
+    '--storage-path', '/tmp/fabric', '--port', '15584', '--listen-address', '127.0.0.1',
+    '--enable-test-net-dcl', '--disable-dashboard', '--log-level', 'warning'], { quiet: true });
+
+  const image = 'ghcr.io/home-assistant/home-assistant:2026.9.2';
+  await run('docker', ['pull', image], { log, timeout: 300000, quiet: true });
+  await run('docker', ['run', '--rm', '--name', state.worker, ...network,
+    '--volume', `${tests}:/probe:ro`, '--volume', `${state.directory}:/results`,
+    '--entrypoint', 'python', image, '-B', '-u', '/probe/test_bridge.py'], { log, timeout: 480000, quiet: true });
+  const result = JSON.parse(await readFile(join(state.directory, 'home-assistant.json'), 'utf8'));
+  console.log('Home Assistant checks', { ...result, services: result.services.length });
+}
+
 async function exposeLab(state) {
   const container = await inspect('container', state.container);
   const address = container.NetworkSettings.Networks[state.network].IPAddress;
@@ -217,7 +262,7 @@ async function main() {
     console.log('npm run shs -- availability <name> <true|false>');
     console.log('npm run shs -- reject <name> <capability> <true|false>');
     console.log('npm run shs -- commands <name>');
-    console.log('npm run test:integration -- [--scenario smoke|reshare|fixtures|devices|power|restart|color-temperature|roundtrip|mappings] [--ref <git-ref>]');
+    console.log('npm run test:integration -- [--scenario smoke|reshare|fixtures|devices|power|restart|color-temperature|roundtrip|mappings|upgrade|home-assistant] [--ref <git-ref>]');
     console.log('up also accepts --ref. Test runs are fresh and always cleaned up; up retains a separate lab.');
     return;
   }
@@ -265,7 +310,7 @@ async function main() {
     }
   }
 
-  if (!['smoke', 'reshare', 'fixtures', 'devices', 'power', 'restart', 'color-temperature', 'roundtrip', 'mappings'].includes(scenario)) {
+  if (!['smoke', 'reshare', 'fixtures', 'devices', 'power', 'restart', 'color-temperature', 'roundtrip', 'mappings', 'upgrade', 'home-assistant'].includes(scenario)) {
     throw new Error(`Unknown scenario: ${scenario}`);
   }
 
@@ -307,6 +352,8 @@ async function main() {
       await writeFile(labFile, `${JSON.stringify(state, null, 2)}\n`);
       retained = true;
       console.log(`Lab ready at ${state.url}; driver-backed fixture devices are shared`);
+    } else if (scenario === 'home-assistant') {
+      await testHomeAssistant(state);
     } else {
       console.log(`Running ${scenario} integration scenario…`);
       const tap = await worker(state, ['--test', '--test-reporter=tap', '--test-reporter-destination=stdout',
@@ -339,6 +386,9 @@ async function main() {
     if (!retained) {
       try {
         await cleanup(state);
+        if (scenario === 'home-assistant') {
+          await rm(join(state.directory, 'server'), { recursive: true, force: true });
+        }
       } catch (error) {
         cleanupErrors.push(error);
       }
@@ -349,7 +399,7 @@ async function main() {
     }
 
     await writeFile(join(state.directory, 'result.json'), `${JSON.stringify({
-      outcome, error: failure?.message, command, scenario, source: state.source,
+      outcome, error: failure?.message, command, scenario, source: state.source, baseline: state.baseline,
       imageReference: state.imageReference, image: state.image, imageDigests: state.imageDigests,
       startedAt, finishedAt: new Date().toISOString(),
       cleanupErrors: cleanupErrors.map((error) => { return error.message; }),

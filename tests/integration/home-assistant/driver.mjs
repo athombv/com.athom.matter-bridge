@@ -1,0 +1,146 @@
+import { createServer } from 'node:net';
+import { createInterface } from 'node:readline';
+import { HomeyClient } from '../support/HomeyClient.mjs';
+import { mappings } from '../../mappings/manifest.mjs';
+import * as clusters from '@matter/main/clusters';
+
+const homey = new HomeyClient();
+await homey.connect();
+const devices = await homey.fixtureDevices();
+const sources = new Map();
+const cases = [];
+
+// Pick a non-null transition for each attribute. Keep sibling channels distinct
+// and use the fully closed position for HA's cover state assertion.
+function selectUpdate(fixture, attribute, source) {
+  const options = attribute.updates.filter(([value]) => {
+    return value !== null && value !== source;
+  });
+  const id = attribute.capabilityId;
+  const separateChannel = fixture.id === 'electrical-channels' && id.endsWith('.secondary');
+  const exported = fixture.id === 'energy-totals' && id === 'meter_power.exported';
+  const heating = id.startsWith('target_temperature') && !id.includes('.cool');
+
+  if (separateChannel || exported || heating || id.startsWith('windowcoverings_')) {
+    return options[0];
+  }
+  if (id.startsWith('meter_power')) {
+    return options[1];
+  }
+  return options.at(-1);
+}
+
+for (const [index, fixture] of mappings.entries()) {
+  const device = devices['mapping-' + index];
+  sources.set(fixture.id, device);
+  const endpoints = {};
+  for (const endpoint of fixture.endpoints) {
+    endpoints[endpoint.id] = endpoint.id;
+  }
+  const attributes = fixture.attributes.map((attribute) => {
+    const cluster = clusters[attribute.cluster];
+    const path = [endpoints[attribute.endpoint], cluster.id, cluster.attributes[attribute.name].id].join('/');
+    const source = fixture.capabilities[attribute.capabilityId].value;
+    const [input, expected] = selectUpdate(fixture, attribute, source);
+    return { path, name: attribute.name, capability: attribute.capabilityId, initial: attribute.initial, input, expected, source };
+  });
+  const commands = structuredClone(fixture.commands);
+  const writes = (fixture.writes ?? []).map((write) => {
+    const cluster = clusters[write.cluster];
+    const path = [endpoints[write.endpoint ?? 'main'], cluster.id, cluster.attributes[write.attribute].id].join('/');
+
+    return { ...write, path };
+  });
+
+  // Start each operation away from its target so a no-op cannot mask a lost write.
+  for (const operation of [...commands, ...writes]) {
+    const prep = { ...operation.prepare };
+
+    for (const [id, capability] of Object.entries(fixture.capabilities)) {
+      const current = prep[id] ?? capability.value;
+
+      if (operation.writes[id] !== current) {
+        prep[id] = current;
+        continue;
+      }
+
+      const contract = fixture.attributes.find((entry) => { return entry.capabilityId === id; });
+      const alternative = contract.updates.find(([value]) => { return value !== null && value !== current; });
+      prep[id] = alternative[0];
+    }
+    for (const id of Object.keys(prep)) {
+      if (!device.capabilities.includes(id)) {
+        throw new Error(fixture.id + id);
+      }
+    }
+    operation.prep = prep;
+  }
+
+  cases.push({
+    id: fixture.id, serial: device.id.replaceAll('-', ''),
+    endpoints,
+    attributes, commands, writes,
+  });
+}
+
+async function handle(request) {
+  if (request.start) {
+    const state = await homey.state();
+    if (state.commissioned) {
+      throw new Error('Already paired');
+    }
+    return { version: homey.version, cases, code: state.qrPairingCode ?? state.pairing.qrPairingCode };
+  }
+  if (request.snapshot) {
+    const current = await homey.fixtureDevices();
+    const snapshot = {};
+    for (const [index, fixture] of mappings.entries()) {
+      const item = current['mapping-' + index];
+      const values = {};
+      for (const [key, capability] of Object.entries(item.capabilitiesObj)) {
+        values[key] = capability.value;
+      }
+      snapshot[fixture.id] = values;
+    }
+    return snapshot;
+  }
+
+  const result = {};
+  const ids = request.observe ?? Object.keys(request.updates ?? {});
+  // Bound concurrent requests to the fixture app on small CI runners.
+  const batchSize = 5;
+  for (let i = 0; i < ids.length; i += batchSize) {
+    const updatePromises = ids.slice(i, i + batchSize).map(async (key) => {
+      const device = sources.get(key);
+      if (request.updates?.[key]) {
+        await homey.report(device, request.updates[key]);
+      }
+      const { commands } = await homey.fixture(device);
+      if (commands.length) {
+        result[key] = commands.map(({ capability, value, accepted }) => {
+          if (!accepted) {
+            throw new Error('Driver rejected ' + key);
+          }
+          return [capability, value];
+        });
+        await homey.control(device, { operation: 'clear-commands' });
+      }
+    });
+    await Promise.all(updatePromises);
+  }
+  return result;
+}
+
+const server = createServer((socket) => {
+  async function serve() {
+    for await (const line of createInterface({ input: socket })) {
+      const response = await handle(JSON.parse(line));
+      socket.write(JSON.stringify(response, (key, value) => { return typeof value === 'bigint' ? Number(value) : value; }) + '\n');
+    }
+  }
+  serve().catch((error) => {
+    console.error(error);
+    socket.destroy();
+  });
+});
+server.listen(15932, '127.0.0.1', () => { console.log('Prepared', cases.length, 'SHS', homey.version); });

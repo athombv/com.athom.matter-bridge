@@ -5,6 +5,7 @@ on:
     paths:
       - '**.js'
       - '**.mjs'
+      - 'tests/integration/home-assistant/**'
       - '**.json'
       - '.homeycompose/**'
       - '.homeyignore'
@@ -17,11 +18,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        scenario: [smoke, fixtures, devices, reshare, power, restart, color-temperature, roundtrip, mappings]
+        scenario: [smoke, fixtures, devices, reshare, power, restart, color-temperature, roundtrip, mappings, upgrade, home-assistant]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: ${{ matrix.scenario == 'upgrade' && '0' || '1' }}
       - uses: actions/setup-node@v4
         with:
           node-version: '22.20.0'
@@ -38,4 +41,5 @@ jobs:
             output/integration/**/result.json
             output/integration/**/results.xml
             output/integration/**/mappings.json
+            output/integration/**/home-assistant.json
             output/integration/**/*.log

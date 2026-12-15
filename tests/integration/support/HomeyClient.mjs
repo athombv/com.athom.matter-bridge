@@ -85,11 +85,11 @@ export class HomeyClient {
     return text.length === 0 ? null : JSON.parse(text);
   }
 
-  async install(archive, { appId = APP_ID, readyProperty = 'manualPairingCode' } = {}) {
+  async install(archive, { appId = APP_ID, readyProperty = 'manualPairingCode', purgeSettings = true } = {}) {
     const form = new FormData();
     form.set('app', new Blob([await readFile(archive)]), 'app.tar.gz');
     form.set('debug', 'false');
-    form.set('purgeSettings', 'true');
+    form.set('purgeSettings', String(purgeSettings));
     form.set('env', '{}');
     const response = await fetch(`${this.baseUrl}/api/manager/devkit/`, {
       method: 'POST', headers: { Authorization: `Bearer ${this.#token}` }, body: form,
