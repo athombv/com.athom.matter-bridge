@@ -3,14 +3,18 @@ Bridge your devices from Homey Pro to another Matter controller, such as Apple H
 SUPPORTED DEVICES
 — On/Off Lights, Dimmable Lights, Color Lights & Temperature Lights
 — Plug-in Sockets
-— Thermostats
+— Thermostats & Air Conditioners
+— Fans with Speed Control
 — Locks
 — Blinds, Curtains, Roller Shutters
 — Door/Window Sensors
-— Temperature & Humditity Sensors
-— Motion & Occupancy Sensors
-— Air Quality Sensors
-— CO2 & Smoke Alarms
+— Temperature, Humidity & Light Sensors
+— Motion & Occupancy Sensors
+— Air Quality Sensors, including CO and CO₂ measurements
+— Smoke Alarms & Water Leak Sensors
+— Power, Energy & Battery Readings
+
+The Devices tab shows which features Homey can share. Each Matter controller decides which features it displays.
 
 USAGE
 After installing the app, visit the app's settings.

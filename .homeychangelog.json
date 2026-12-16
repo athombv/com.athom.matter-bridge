@@ -82,5 +82,8 @@
   },
   "0.9.2": {
     "en": "Fixed thermostat state updates causing unintended temperature overrides. Temperature commands now preserve half-degree setpoints."
+  },
+  "0.10.0": {
+    "en": "Added support for fan speed, water leak sensors, battery levels and energy readings. The Devices tab now shows which features Homey can share with Matter. What you see depends on your Matter controller.\n\nImproved dimming and light colors, fixed duplicate thermostat commands and restored device updates after restarting the bridge or sharing a device again.\n\nExisting pairings and shared device selections are kept when you update."
   }
 }
