@@ -1,6 +1,6 @@
 # Testing the installed app against Homey SHS
 
-This suite packages and installs the app in a disposable Homey Self-Hosted Server (SHS), installs a dedicated fixture app and pairs its SDK devices through Homey's pairing API, and commissions a Matter.js controller over UDP/mDNS. It exercises the Homey SDK, homey-api subscriptions, app HTTP routes, persisted Matter endpoints, and the protocol in both directions. No bridge internals or mocked capability subscriptions are used.
+This suite packages and installs the app in a disposable Homey Self-Hosted Server (SHS), installs a dedicated fixture app and pairs its SDK devices through Homey's pairing API, and commissions a Matter.js controller over UDP/mDNS. The additional `roundtrip` scenario commissions SHS's own Matter controller and imports the shared devices back into the same Homey. It exercises the Homey SDK, homey-api subscriptions, app HTTP routes, persisted Matter endpoints, and the protocol in both directions. No bridge internals or mocked capability subscriptions are used.
 
 ## Requirements and first run
 
@@ -22,6 +22,28 @@ The default smoke scenario checks:
 - Unsharing removing a Matter endpoint while the other device keeps working.
 
 The runner uses a fresh generated seed, isolated network, and Docker volume for every test run. It saves both stdout and stderr and removes its controller, SHS container, network, and volume after success, assertion failure, setup failure, or an ordinary interrupt. Unique resource names permit tests in separate worktrees or concurrent runs. A persistent manual lab is independent of these test runs.
+
+## Combined compatibility report
+
+`npm run verify` adds the private Homey OS comparison to the public mapping contracts and the
+two native SHS scenarios, `mappings` and `roundtrip`. The two disposable SHS instances run in
+parallel. The other Docker scenarios run separately in CI. Use the requirements above and install
+the dependencies of the [pinned backend revision](../tests/mappings/README.md#commands) in its own checkout.
+
+```sh
+npm run verify -- --backend-path ../node-homey-os --backend-node /path/to/node24
+```
+
+The backend defaults to `../node-homey-os`. The adapter uses `HOMEY_BACKEND_NODE` or the current
+Node executable if no path is specified. To compare a different revision or tracked local edits,
+append `--allow-backend-revision-mismatch`. The report marks these comparisons as exploratory.
+
+Open the printed `output/verification/run-*/compatibility.md` path. Each run has fresh logs,
+the detailed protocol report, backend JSON with allowances, SHS image information, and per-device
+report and command counts. A missing variant, incomplete capability list, skipped test or failed
+stage makes the command exit nonzero. After a failure, use the linked log and rerun the individual
+stage to investigate. The [physical checklist](../tests/mappings/PHYSICAL-CHECKS.md) covers
+external controllers and real devices separately.
 
 ## Keep a backend running for manual testing
 
@@ -73,17 +95,31 @@ npm run shs -- up --ref origin/pr-40
 
 The re-sharing regression also asserts the first on/off and dim reads after recreation, before sending further source updates. This guards against stale persisted Matter values overriding the current Homey state (#33). Sharing explicitly fetches a fresh Homey device snapshot because capability subscriptions were detached while unshared.
 
+## Upgrade and Home Assistant checks
+
+```sh
+npm run test:integration -- --scenario upgrade
+npm run test:integration -- --scenario home-assistant
+```
+
+The upgrade test builds [the 0.9.2 release source](https://github.com/athombv/com.athom.matter-bridge/commit/23c30d576d70c06e6e0b1046565eb673b4d38cf6) and the candidate separately. The baseline commit must be in your local Git history. CI fetches full history for this job. The test pairs a controller with the baseline and shares a light, socket and thermostat. It installs the candidate over the existing app using the SHS developer installation API with settings retained. It checks the original fabric, bridge and device serials, endpoint numbers, selected devices, values, subscription updates and commands. This covers migration of stored app data. App Store delivery and signing are outside this test.
+
+The Home Assistant scenario packages every mapping in the [manifest](../tests/mappings/manifest.mjs) as a driver-backed fixture. It runs stock Home Assistant Core 2026.9.2 with Matter Server 1.4.0 inside the temporary SHS network. Docker provides Python and the Home Assistant dependencies. The runner installs the separate Matter Server lockfile in the run directory. No household installation, credentials or LAN pairing are needed.
+
+The test matches all devices by serial and endpoints by label. It checks initial and updated Matter attributes, selected HA entity states, exact driver write counts for commands and attribute writes, and native HA service calls. Source updates must never send a command back to a driver. The only discovery exception is an absent lock entity when the initial state is unknown (`lock-null`). HA may create it later. If the entity exists at discovery it must report unknown. The Matter values and both lock operations remain mandatory.
+
 ## Reports and troubleshooting
 
 Each run prints its directory under ignored `output/integration/`. It contains:
 
 - `result.json`: outcome, source commit/ref, dirty-worktree flag, requested image reference, resolved image ID/repository digests and timestamps.
-- `results.xml` and `tests.log`: JUnit and TAP results, including assertion failures.
+- Node scenarios save JUnit and TAP results in `results.xml` and `tests.log`.
+- Home Assistant saves probe output in `tests.log` and successful check counts, services and discovery exceptions in `home-assistant.json`.
 - `build.log` and `setup.log`: packaging and installation output.
 - `image.log`: image pull output, including the registry digest.
 - `homey-shs.log`: complete timestamped SHS and app stdout/stderr, including startup.
 
-The `SHS Integration` GitHub workflow runs `smoke`, `fixtures`, `devices`, `reshare`, `power`, `restart`, and `color-temperature` in separate fresh environments on relevant pull requests and manual dispatch, and uploads reports/logs even on failure. It uses the same runner and pulls `:latest` for each scenario, just like local testing. CI needs no secrets. Compare recorded image digests when comparing runs: a new release can change the backend between runs.
+The `SHS Integration` GitHub workflow runs `smoke`, `fixtures`, `devices`, `reshare`, `power`, `restart`, `color-temperature`, `roundtrip`, `mappings`, `upgrade` and `home-assistant` in separate fresh environments on relevant pull requests and manual dispatch, and uploads reports/logs even on failure. It uses the same runner and pulls `:latest` for each scenario, just like local testing. CI needs no secrets. Compare recorded image digests when comparing runs: a new release can change the backend between runs.
 
 SHS logs may include failed cloud, weather, update and outbound-IP requests because the backend is deliberately offline. Test success is based on device and protocol assertions, not an empty error log. Logs and protocol artifacts may contain ephemeral test tokens or pairing codes; keep them in ignored output or short-lived CI artifacts.
 
@@ -115,6 +151,8 @@ npm run test:integration -- --scenario devices
 npm run test:integration -- --scenario power
 npm run test:integration -- --scenario restart
 npm run test:integration -- --scenario color-temperature
+npm run test:integration -- --scenario roundtrip
+npm run test:integration -- --scenario mappings
 ```
 
 - `fixtures` verifies all 28 SDK profiles through SHS: driver identity, class, capabilities, initial state, successful/rejected commands, read-only reports, declared temperature limits and valid boundary values, availability, and invalid-capability rejection. These checks establish simulator behavior independently of Matter mappings.
@@ -124,12 +162,33 @@ npm run test:integration -- --scenario color-temperature
 - `restart` guards current device state and labels after a Homey-managed app restart while preserving pairing and endpoint identity.
 - `color-temperature` guards the fallback range, source reports and controller commands for white and combined-color lights.
 - `power` verifies initial power conversion and a newly paired socket with an unknown reading, including live reports and an on/off command over the existing controller connection.
+- `mappings` creates one SDK fixture for each of the 81 mapping variants, imports them back into Homey, and checks every source capability and writable control.
+- `roundtrip` pairs the bridge into SHS itself, imports all 28 fixture devices plus the root bridge device, and exercises 28 source-report contracts and 17 command paths through Homey's native Matter importer. It also checks driver rejection/recovery, exclusion of imported devices from the sharing list, and control/report recovery with unchanged imported device IDs after an app restart.
 
 This is representative mapping coverage, not every combination or command. Every thermostat mode, all reverse command paths, restart restoration for the remaining device classes, and Matter reachability for unavailable devices still need dedicated scenarios. Fixture availability is currently asserted in Homey; do not infer bridge reachability coverage from it.
 
 `createBridge(t)` selects prepared fixtures, owns sharing and controller/device teardown, and accepts a profile list. `HomeyClient` separates commands (`set`) from device reports (`report`). `MatterController` discovers the child endpoint serving the requested cluster, including multi-endpoint HVAC devices. Add protocol assertions to `devices.test.mjs` or a new scenario when introducing a profile: automatic seeding alone does not verify its Matter mapping.
 
-The app and controller currently use the same pinned Matter.js version. Tests establish protocol behavior with that implementation, not Apple Home, Google Home, Home Assistant UI behavior, or compatibility with physical devices.
+The existing protocol scenarios retain their independent Matter.js controller and protocol assertions. `roundtrip` instead uses the real Homey Matter daemon bundled in the public SHS image. Together they test two controller implementations; they do not establish Apple Home, Google Home, Home Assistant UI behavior, or compatibility with physical devices.
+
+## Automated Homey round trip
+
+`HomeyMatterController` reads the bridge's pairing payload from `/app/com.athom.matter-bridge/state` (or opens `/pairing/start` when the bridge is already commissioned). This is the string encoded by the settings QR image, so there is no camera, image decoding, or browser step. It opens the normal `homey:virtualdrivermatter:driver` pairing session, subscribes to `pair.message` events before commissioning, sends `commissionDevice` with the payload, maintains heartbeats, and requires a successful `done` event. Errors, unexpected interaction requests, and timeouts fail the test; session deletion and realtime disconnection run during teardown.
+
+The helper answers Homey's uncertified-device prompt only for the development bridge inside this disposable environment. It chooses Homey's generic Matter driver if an app-selection step is requested. Normal discovery, commissioning, interview, device creation, commands, and subscriptions still run through the actual daemon. The internal IPv6 Docker network needs no Bluetooth, phone, cloud account, or access to the household network.
+
+Pairing completion can precede the initial subscription report. The test waits for the imported power socket's initial 12 W reading before starting its assertions. Source reports and controller commands are separate phases: reports must reach the imported capability without producing source-driver commands; commands must appear in the fixture driver's accepted-command log and update its state. This avoids counting Homey's optimistic imported-device state as proof of a completed command. Rapid opposing commands/reports during commissioning are outside this scenario.
+
+After restarting the app, the test allows up to three minutes for Homey's native subscription to recover with the existing pairing. Homey negotiates a reporting interval of roughly two minutes; an immediate command can still encounter a stale session. Recovery requires a changed power reading reported while the bridge was stopped, followed by a successful command through an unchanged imported device ID. The runner gives this scenario a six-minute test-worker deadline, in addition to packaging and startup.
+
+The expectations explicitly account for Homey importing the bridge itself, mapping `alarm_occupancy` to `alarm_motion`, and numeric color/level quantization. The suite uses representative capabilities for each fixture; it does not assume every original capability is reproduced unchanged (for example, separate HVAC cooling targets). The original Matter.js scenarios remain responsible for their numeric protocol contracts.
+
+Smoke reports must both raise and clear the imported alarm. The `mappings` scenario also exercises
+intermediate brightness, hue, saturation, color temperature and fan speed. It checks that changing
+saturation alone preserves hue, switches HVAC mode to reach a separate cooling setpoint, and
+addresses electrical channels individually. It records the successful source capability IDs and
+reverse commands for each variant in `mappings.json`. These counts describe the manifest's
+capabilities, not every possible Matter command or combination of values.
 
 ## Synthetic data and publication boundary
 

@@ -8,7 +8,7 @@ import { test } from 'node:test';
 import { ControllerBehavior, Environment, Logger, ServerNode } from '@matter/main';
 import { Thermostat } from '@matter/main/clusters/thermostat';
 import { Read, Write } from '@matter/main/protocol';
-import MatterBridgeServer from '../lib/MatterBridgeServer.mjs';
+import { MatterBridgeServer } from '../lib/MatterBridgeServer.mjs';
 
 Logger.level = 'error';
 

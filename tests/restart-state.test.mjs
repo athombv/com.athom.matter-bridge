@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { Environment, Logger } from '@matter/main';
-import MatterBridgeServer from '../lib/MatterBridgeServer.mjs';
+import { MatterBridgeServer } from '../lib/MatterBridgeServer.mjs';
 
 Logger.level = 'error';
 
@@ -65,7 +65,7 @@ test('a device that changed while the bridge was stopped reports its current sta
     listeners.dim(0.2);
     await Promise.all([onOffChanged, dimChanged]);
     assert.equal(first.endpoint.state.onOff.onOff, false);
-    assert.equal(first.endpoint.state.levelControl.currentLevel, 51.6);
+    assert.equal(first.endpoint.state.levelControl.currentLevel, 52);
   } finally {
     await first.bridge.stop();
   }
@@ -79,7 +79,7 @@ test('a device that changed while the bridge was stopped reports its current sta
   try {
     assert.deepEqual(second.errors, []);
     assert.equal(second.endpoint.state.onOff.onOff, true);
-    assert.equal(second.endpoint.state.levelControl.currentLevel, 203.4);
+    assert.equal(second.endpoint.state.levelControl.currentLevel, 203);
     assert.equal(second.bridgedNode.state.bridgedDeviceBasicInformation.nodeLabel, 'Renamed light');
   } finally {
     await second.bridge.stop();

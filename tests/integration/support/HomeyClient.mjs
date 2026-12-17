@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { readFile, writeFile } from 'node:fs/promises';
 import { setTimeout as delay } from 'node:timers/promises';
+import { HomeyAPI } from 'homey-api';
 import { APP_ID, FIXTURE_APP_ID, TEST_PASSWORD, TEST_USERNAME } from '../../../scripts/integration/config.mjs';
 import { eventually } from './eventually.mjs';
 import profiles from '../../fixtures/homey-app/profiles.json' with { type: 'json' };
@@ -84,11 +85,11 @@ export class HomeyClient {
     return text.length === 0 ? null : JSON.parse(text);
   }
 
-  async install(archive, { appId = APP_ID, readyProperty = 'manualPairingCode' } = {}) {
+  async install(archive, { appId = APP_ID, readyProperty = 'manualPairingCode', purgeSettings = true } = {}) {
     const form = new FormData();
     form.set('app', new Blob([await readFile(archive)]), 'app.tar.gz');
     form.set('debug', 'false');
-    form.set('purgeSettings', 'true');
+    form.set('purgeSettings', String(purgeSettings));
     form.set('env', '{}');
     const response = await fetch(`${this.baseUrl}/api/manager/devkit/`, {
       method: 'POST', headers: { Authorization: `Bearer ${this.#token}` }, body: form,
@@ -144,9 +145,11 @@ export class HomeyClient {
     return await this.request(`/app/${APP_ID}/state`);
   }
 
-  async createDevice(type, name) {
-    const definition = profiles[type];
+  async realtime() {
+    return await HomeyAPI.createLocalAPI({ address: this.baseUrl, token: this.#token });
+  }
 
+  async createDevice(type, name, definition = profiles[type]) {
     if (!definition) {
       throw new Error(`Unknown device fixture: ${type}`);
     }
@@ -168,6 +171,11 @@ export class HomeyClient {
         const snapshot = await this.fixture(device);
 
         if (snapshot.initialized) {
+          if (definition.virtualClass) {
+            await this.request(`/manager/devices/device/${device.id}`, {
+              method: 'PUT', body: { virtualClass: definition.virtualClass },
+            });
+          }
           return device;
         }
 

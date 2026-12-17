@@ -5,5 +5,7 @@
 # Standalone
 /.envrc
 /.matter*
+# Generated mapping test reports
+/tests/mappings/artifacts/
 # Disposable SHS data, packages and integration reports
 /output/

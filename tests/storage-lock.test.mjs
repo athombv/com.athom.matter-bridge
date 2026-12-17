@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
 import { Environment } from '@matter/main';
-import MatterBridgeServer from '../lib/MatterBridgeServer.mjs';
+import { MatterBridgeServer } from '../lib/MatterBridgeServer.mjs';
 
 const directory = mkdtempSync(join(tmpdir(), 'matter-bridge-lock-'));
 after(async () => {
@@ -14,7 +14,7 @@ after(async () => {
 
 const api = {
   drivers: { connect: async () => {}, getDrivers: async () => ({}) },
-  devices: { connect: async () => {}, getDevices: async () => ({}), on: () => {} },
+  devices: { connect: async () => {}, getDevices: async () => { return {}; }, on: () => {}, off: () => {} },
 };
 
 function createServer(uniqueId, releaseStaleStorageLock) {
@@ -49,7 +49,14 @@ function leaveStaleLock(uniqueId) {
 test('a stale storage lock from a killed process blocks startup without the release', { timeout: 30000 }, async () => {
   leaveStaleLock('locked-node');
   const server = createServer('locked-node', false);
-  await assert.rejects(server.start(), /Storage is locked by another process \(pid 1\)/);
+  await assert.rejects(server.start(), (error) => {
+    // Matter.js may wrap the storage error while constructing a dependent service.
+    while (error.cause) {
+      error = error.cause;
+    }
+    assert.match(error.message, /Storage is locked by another process \(pid 1\)/);
+    return true;
+  });
 });
 
 test('the Homey app releases a stale storage lock and starts', { timeout: 30000 }, async () => {

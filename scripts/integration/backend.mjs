@@ -1,5 +1,6 @@
+import { mappingProfiles } from './mapping-profiles.mjs';
 import { FIXTURE_APP_ID } from './config.mjs';
-import profiles from '../../tests/fixtures/homey-app/profiles.json' with { type: 'json' };
+import standardProfiles from '../../tests/fixtures/homey-app/profiles.json' with { type: 'json' };
 import { HomeyClient } from '../../tests/integration/support/HomeyClient.mjs';
 
 const [command, ...args] = process.argv.slice(2);
@@ -7,22 +8,26 @@ const homey = new HomeyClient();
 await homey.connect();
 
 switch (command) {
-  case 'install':
+  case 'install': {
+    const profiles = ['mappings', 'home-assistant'].includes(args[0]) ? mappingProfiles : standardProfiles;
     await homey.install('/output/fixtures.tar.gz', { appId: FIXTURE_APP_ID, readyProperty: 'ready' });
     console.log('Installed fixture app is ready');
     for (const type of Object.keys(profiles)) {
-      await homey.createDevice(type, `Lab ${type}`);
+      await homey.createDevice(type, `Lab ${type}`, profiles[type]);
     }
     console.log(`Paired ${Object.keys(profiles).length} fixtures before starting the bridge`);
-    await homey.install('/output/app.tar.gz');
+    await homey.install(args[0] === 'upgrade' ? '/output/baseline.tar.gz' : '/output/app.tar.gz');
     console.log(`Installed app is ready on SHS ${homey.version}`);
     break;
-  case 'fixtures':
-    for (const device of Object.values(await homey.fixtureDevices())) {
+  }
+  case 'fixtures': {
+    const fixtures = Object.values(await homey.fixtureDevices());
+    for (const device of fixtures) {
       await homey.share(device.id, true);
     }
-    console.log(`Shared ${Object.keys(profiles).length} driver-backed lab devices`);
+    console.log(`Shared ${fixtures.length} driver-backed lab devices`);
     break;
+  }
   case 'devices': {
     const devices = await homey.request('/manager/devices/device');
     console.log(JSON.stringify(Object.values(devices).map((device) => {

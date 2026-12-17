@@ -4,7 +4,7 @@ import { ControllerBehavior, Environment, Logger, ServerNode } from '@matter/mai
 import { ClientInteraction, Invoke, PeerSet, Read, Subscribe } from '@matter/main/protocol';
 import { BridgedDeviceBasicInformation } from '@matter/main/clusters/bridged-device-basic-information';
 import { Descriptor } from '@matter/main/clusters/descriptor';
-import { QrPairingCodeCodec } from '@matter/main/types';
+import { QrPairingCodeCodec, Status, StatusResponseError } from '@matter/main/types';
 import { APP_ID } from '../../../scripts/integration/config.mjs';
 import { eventually } from './eventually.mjs';
 
@@ -149,7 +149,9 @@ export class MatterController {
     for await (const chunk of this.interaction.invoke(Invoke({ commands: [{ endpoint, cluster, command, fields }] }))) {
       for await (const entry of chunk) {
         if (entry.kind === 'cmd-status') {
-          assert.equal(entry.status, 0, 'Matter command must succeed');
+          if (entry.status !== Status.Success) {
+            throw StatusResponseError.create(entry.status, `Matter command ${command} failed`);
+          }
           successes += 1;
         }
       }

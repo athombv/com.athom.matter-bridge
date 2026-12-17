@@ -11,7 +11,7 @@ import { ExtendedColorLightDevice } from '@matter/main/devices';
 import { ColorControlServer } from '@matter/main/behaviors';
 import { ColorControl } from '@matter/main/clusters';
 import { BridgeCommissioningServer } from '../lib/BridgeCommissioningServer.mjs';
-import MatterBridgeServer from '../lib/MatterBridgeServer.mjs';
+import { MatterBridgeServer } from '../lib/MatterBridgeServer.mjs';
 
 Logger.level = 'error';
 

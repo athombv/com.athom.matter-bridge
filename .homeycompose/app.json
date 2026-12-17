@@ -1,6 +1,6 @@
 {
   "id": "com.athom.matter-bridge",
-  "version": "0.9.2",
+  "version": "0.10.0",
   "compatibility": ">=12.9.0",
   "sdk": 3,
   "platforms": [
@@ -31,7 +31,7 @@
     "name": "Emile Nijssen",
     "email": "emile@athom.nl"
   },
-  "support": "mailto:emile@athom.nl",
+  "support": "mailto:apps@athom.nl",
   "source": "https://github.com/athombv/com.athom.matter-bridge",
   "api": {
     "startPairing": {
