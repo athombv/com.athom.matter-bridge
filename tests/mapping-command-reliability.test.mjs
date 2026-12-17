@@ -333,6 +333,20 @@ test('a cover with position and movement capabilities preserves its endpoint and
   assert.deepEqual(device.writes.at(-1), { capabilityId: 'windowcoverings_state', value: 'idle' });
   await harness.expectReport(endpoint, 'WindowCovering', 'operationalStatus', { global: 0, lift: 0, tilt: 0 });
   device.rejectWrites = true;
-  await assert.rejects(harness.invoke(endpoint, 'WindowCovering', 'stopMotion', {}));
+  for (const command of ['upOrOpen', 'downOrClose', 'stopMotion']) {
+    const attempts = device.attempts;
+    await assert.rejects(harness.invoke(endpoint, 'WindowCovering', command, {}));
+    assert.equal(device.attempts, attempts + 1, 'A rejected movement must not trigger a position write');
+  }
   device.rejectWrites = false;
+
+  device.capabilitiesObj.windowcoverings_state.setable = false;
+  device.writes.length = 0;
+  await harness.invoke(endpoint, 'WindowCovering', 'upOrOpen', {});
+  await harness.invoke(endpoint, 'WindowCovering', 'downOrClose', {});
+  await assert.rejects(harness.invoke(endpoint, 'WindowCovering', 'stopMotion', {}));
+  assert.deepEqual(device.writes, [
+    { capabilityId: 'windowcoverings_set', value: 1 },
+    { capabilityId: 'windowcoverings_set', value: 0 },
+  ]);
 });

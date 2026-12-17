@@ -52,7 +52,8 @@ def expectations(case):
                 return "locked" if state else "unlocked"
 
             yield "lock", None, lock(start), lock(end)
-        elif base == "windowcoverings_set":
+        # A moving curtain has one cover entity. Its position is checked via the slider.
+        elif base == "windowcoverings_set" and key != "dual-curtain":
             yield "cover", None, "open", "closed"
         elif base == "windowcoverings_state":
             yield "cover", None, "opening", "closing"
@@ -112,6 +113,19 @@ def compare_states(cases, initial, updates, power):
                 raise AssertionError((key, domain, kind, start, end, initial[key], after[key]))
         assert changed or key in missing, f"No primary HA state change for {key}"
     return checked, missing
+
+
+def service_cases(case, domain, state):
+    if case["id"] == "dual-curtain" and domain == "cover":
+        yield "close_cover", {}, {"windowcoverings_state": "down"}, "closing"
+        yield "open_cover", {}, {"windowcoverings_state": "up"}, "opening"
+        yield "stop_cover", {}, {"windowcoverings_state": "idle"}, "open"
+        yield "set_cover_position", {"position": 25}, {"windowcoverings_set": 0.25}, "open"
+        return
+
+    action = service_case(case, domain, state)
+    if action:
+        yield action
 
 
 def service_case(case, domain, state):

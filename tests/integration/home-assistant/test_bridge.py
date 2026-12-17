@@ -6,7 +6,7 @@ import tempfile
 from pathlib import Path
 
 from chip.clusters import Objects as clusters
-from entities import compare_states, service_case
+from entities import compare_states, service_cases
 from homeassistant import bootstrap
 from homeassistant.components.matter.helpers import get_matter
 from homeassistant.const import __version__
@@ -201,6 +201,34 @@ async def reverse(client, node_id, cases, exchange):
     return count
 
 
+async def check_service(hass, exchange, key, eid, domain, action):
+    service, params, expected, after = action
+    await asyncio.wait_for(
+        hass.services.async_call(
+            domain, service, {"entity_id": eid, **params}, blocking=True
+        ),
+        12,
+    )
+    await until(lambda: hass.states.get(eid).state == after)
+    if service == "set_temperature":
+        await until(
+            lambda: hass.states.get(eid).attributes.get("temperature") == 22
+        )
+    if service == "set_cover_position":
+        await until(
+            lambda: hass.states.get(eid).attributes.get("current_position") == params["position"]
+        )
+    await asyncio.sleep(0.2)
+    observed = await exchange({"observe": [key]})
+    writes = observed.get(key, [])
+    assert dict(writes) == expected and len(writes) == len(expected), (
+        key,
+        service,
+        expected,
+        writes,
+    )
+
+
 async def services(hass, cases, exchange):
     rows = entities(hass, cases)
     assert not await exchange({"observe": list(rows)})
@@ -211,31 +239,14 @@ async def services(hass, cases, exchange):
         for eid in sorted(rows[key]):
             state = hass.states.get(eid)
             domain = eid.split(".")[0]
-            action = service_case(case, domain, state.state) if state else None
-            if not action:
+            if not state:
                 continue
-            service, params, expected, after = action
-            await asyncio.wait_for(
-                hass.services.async_call(
-                    domain, service, {"entity_id": eid, **params}, blocking=True
-                ),
-                12,
-            )
-            await until(lambda eid=eid, after=after: hass.states.get(eid).state == after)
-            if service == "set_temperature":
-                await until(
-                    lambda eid=eid: hass.states.get(eid).attributes.get("temperature") == 22
-                )
-            await asyncio.sleep(0.2)
-            observed = await exchange({"observe": [key]})
-            writes = observed.get(key, [])
-            assert dict(writes) == expected and len(writes) == len(expected), (
-                key,
-                service,
-                expected,
-                writes,
-            )
-            checked.append(f"{key}.{domain}")
+            for action in service_cases(case, domain, state.state):
+                await check_service(hass, exchange, key, eid, domain, action)
+                name = f"{key}.{domain}"
+                if key == "dual-curtain":
+                    name += f".{action[0]}"
+                checked.append(name)
     assert not await exchange({"observe": list(rows)})
     return checked
 
@@ -301,7 +312,7 @@ async def commission(hass, exchange):
     assert not client.get_nodes()
     start = await exchange({"start": True})
     cases = start["cases"]
-    assert len(cases) >= 81
+    assert len(cases) >= 82
     print("Commissioning", len(cases), "fixtures on SHS", start["version"])
     data = await asyncio.wait_for(
         client.commission_with_code(start["code"], network_only=True), 200

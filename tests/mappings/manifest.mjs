@@ -352,7 +352,7 @@ for (const locked of [true, false, null]) {
     ],
   });
 }
-mappings.push({
+const positionCover = {
   id: 'position-cover',
   class: 'windowcoverings',
   source: 'closures/WindowCoveringCluster.mts',
@@ -382,8 +382,8 @@ mappings.push({
     command('WindowCovering', 'upOrOpen', {}, { windowcoverings_set: 1 }),
     command('WindowCovering', 'downOrClose', {}, { windowcoverings_set: 0 }),
   ],
-});
-mappings.push({
+};
+const stateCover = {
   id: 'state-cover',
   class: 'windowcoverings',
   source: 'closures/WindowCoveringCluster.mts',
@@ -421,7 +421,8 @@ mappings.push({
     command('WindowCovering', 'downOrClose', {}, { windowcoverings_state: 'down' }),
     command('WindowCovering', 'stopMotion', {}, { windowcoverings_state: 'idle' }),
   ],
-});
+};
+mappings.push(positionCover, stateCover);
 
 const sensors = [
   [
@@ -852,6 +853,20 @@ for (const id of ['power-sensor', 'measure_voltage', 'measure_current',
   }
 }
 mappings.push(electrical);
+
+// A curtain with both controls uses native movement commands and a separate position slider.
+mappings.push(structuredClone({
+  id: 'dual-curtain',
+  class: 'curtain',
+  source: positionCover.source,
+  capabilities: { ...positionCover.capabilities, ...stateCover.capabilities },
+  endpoints: positionCover.endpoints,
+  attributes: [...positionCover.attributes, ...stateCover.attributes],
+  commands: [
+    ...stateCover.commands,
+    command('WindowCovering', 'goToLiftPercentage', { liftPercent100thsValue: 2500 }, { windowcoverings_set: 0.75 }),
+  ],
+}));
 
 // Cluster IDs are the independent discovery contract for the pinned Matter model.
 const clusterIds = {
