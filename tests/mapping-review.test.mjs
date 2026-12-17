@@ -41,7 +41,40 @@ test('dim-only light channels switch their own source and retain paired endpoint
   assert.equal(harness.endpoint(device.id, 'channel:secondary:main'), secondary);
   await harness.invoke(secondary, 'OnOff', 'toggle', {});
   await harness.expectReport(secondary, 'OnOff', 'onOff', false);
+  await harness.restart();
+  await harness.invoke(secondary, 'OnOff', 'on', {});
+  await harness.expectReport(secondary, 'OnOff', 'onOff', true);
+  assert.deepEqual(device.writes.at(-1), { capabilityId: 'dim.secondary', value: 0.25 });
+  assert.equal(await harness.read(main, 'OnOff', 'onOff'), true);
   assert.deepEqual(harness.errors, []);
+});
+
+test('dim-only channels remember independent levels when Homey switches them off', { timeout: 30000 }, async (t) => {
+  const harness = await BridgeHarness.create([{
+    id: 'two-dimmers', class: 'light', capabilities: {
+      dim: { value: 0.37, setable: true },
+      'dim.other': { value: 0.62, setable: true },
+    },
+  }]);
+  t.after(async () => { await harness.close(); });
+  const device = harness.devices['two-dimmers'];
+  const main = harness.endpoint(device.id);
+  const other = harness.endpoint(device.id, 'channel:other:main');
+  device.emit('dim', 0);
+  device.emit('dim.other', 0);
+  await harness.expectReport(main, 'OnOff', 'onOff', false);
+  await harness.expectReport(other, 'OnOff', 'onOff', false);
+
+  await harness.restart();
+  assert.deepEqual(device.writes, []);
+  await harness.invoke(main, 'OnOff', 'on', {});
+  await harness.invoke(other, 'OnOff', 'on', {});
+  await harness.expectReport(main, 'OnOff', 'onOff', true);
+  await harness.expectReport(other, 'OnOff', 'onOff', true);
+  assert.deepEqual(device.writes, [
+    { capabilityId: 'dim', value: 0.37 },
+    { capabilityId: 'dim.other', value: 0.62 },
+  ]);
 });
 
 test('read-only fan speed still permits writable Off controls', { timeout: 15000 }, async (t) => {
@@ -147,7 +180,7 @@ test('shutdown attempts every subscription and closes Matter despite cleanup fai
     assert.deepEqual(error.errors, failures);
     return true;
   });
-  assert.deepEqual(calls, ['first', 'second', 'third', 'server']);
+  assert.deepEqual(calls, ['first', 'second', 'third', 'first', 'second', 'server']);
   assert.deepEqual(server.deviceCapabilityInstances, {});
   assert.equal(server.serverNode, null);
 });
@@ -176,6 +209,37 @@ test('disable cleans remaining resources after a rejected destroy and allows re-
   for (const listeners of device.listeners.values()) {
     assert.equal(listeners.size, 1);
   }
+});
+
+test('a failed unsubscribe before removal does not leave duplicate listeners after re-sharing', { timeout: 15000 }, async (t) => {
+  const fixture = mappings.find((item) => { return item.id === 'socket'; });
+  const harness = await BridgeHarness.create([fixture]);
+  t.after(async () => { await harness.close(); });
+  const device = harness.devices.socket;
+  const instance = harness.bridge.deviceCapabilityInstances.socket.onoff;
+  const [oldListener] = device.listeners.get('onoff');
+  const destroy = instance.destroy.bind(instance);
+  let attempts = 0;
+  instance.destroy = async () => {
+    attempts++;
+    if (attempts === 1) {
+      throw new Error('Unsubscribe failed before removing the listener');
+    }
+
+    await destroy();
+  };
+
+  await harness.bridge.disableDevice(device.id);
+  await harness.bridge.enableDevice(device.id);
+  assert.equal(device.listeners.get('onoff').size, 1);
+  assert.equal(attempts, 2);
+  const errorCount = harness.errors.length;
+  oldListener(false);
+  await new Promise((resolve) => { setImmediate(resolve); });
+  assert.equal(harness.errors.length, errorCount);
+  assert.equal(await harness.read(harness.endpoint(device.id), 'OnOff', 'onOff'), true);
+  device.emit('onoff', false);
+  await harness.expectReport(harness.endpoint(device.id), 'OnOff', 'onOff', false);
 });
 
 test('pairing again after the last fabric leaves restores source values and controller writes', { timeout: 45000 }, async (t) => {
