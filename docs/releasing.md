@@ -1,0 +1,63 @@
+# Releasing Matter Bridge
+
+## Prepare the candidate
+
+1. Check both Homey App Store channels. Record the current test and stable versions
+   so you know which upgrades to exercise and which channel should stay unchanged.
+2. Set the app version in `.homeycompose/app.json` and add a user-facing entry
+   for that version in `.homeychangelog.json`. Run `homey app build` and review
+   the generated `app.json` alongside the source manifest.
+3. Record the candidate commit. Run the checks below against that revision
+   from a clean checkout. The SHS runner packages local edits and untracked
+   source files by default.
+
+The manual [version workflow](../.github/workflows/homey-app-version.yml) also
+bumps the version, commits, pushes, tags and creates a GitHub release. Running
+it on an already versioned candidate would bump the version again.
+
+## Verify the candidate
+
+Follow the [runtime requirements](../README.md#runtime-and-tests) and
+[SHS prerequisites](integration-testing.md#requirements-and-first-run).
+Leave `MAPPING_CASE` unset for all release checks.
+
+| Check | How to run it |
+| --- | --- |
+| App and protocol tests | Run `npm ci` and `npm test` on Node.js 22. |
+| Packaging | Run `homey app build` and `homey app validate --level verified`. Check that the build excludes tests, scripts, docs, local output and `AGENTS.md`. |
+| Mapping coverage | Run `npm run test:mappings:report` and `npm run test:mappings:mutations`. Check that every seeded defect was detected. |
+| Installed app | Run every scenario in the [SHS workflow](../.github/workflows/integration.yml) on the candidate. Locally, use `npm run test:integration -- --scenario NAME` for each one. The default runs only smoke. |
+| Homey OS comparison | With access to the pinned backend, run the [combined verification](integration-testing.md#combined-compatibility-report) using Node.js 24 for the backend. Record any other revision as exploratory. |
+
+`npm run verify` includes the mapping report, backend comparison and the
+`mappings` and `roundtrip` SHS scenarios. Reuse those results for the same
+candidate. Run the remaining checks separately, including `upgrade` and
+`home-assistant`. Record unavailable checks and any cleanup failures.
+
+Check which baseline the [upgrade scenario](../tests/integration/upgrade.test.mjs)
+uses before describing the upgrade path tested. For pairing changes, check
+both an existing pairing and a bridge that has never been paired.
+
+## Publish and verify the requested channel
+
+1. Use the [publish workflow](../.github/workflows/homey-app-publish.yml) or
+   `homey app publish` to upload the candidate once. Check the build ID, version
+   and changelog in Homey Developer Tools before selecting the requested channel.
+2. Confirm the build is available on that channel in the App Store. After a
+   test release, verify that stable still points to the previous stable build.
+3. For an authorized live check, record the pairing, selected devices, controller
+   entities and existing unavailable states before updating. Install the Store
+   build in place. Avoid `--clean`, removing the bridge or pairing it again.
+4. Confirm the installed version and channel. Compare the same devices and
+   entities by identity, check for duplicates or new unavailable states, and
+   confirm fresh reports after startup. Use the [physical checks](../tests/mappings/PHYSICAL-CHECKS.md)
+   for authorized device commands. For multi-admin changes, repeat the checks
+   with both controllers after restarting the bridge.
+5. Compare unexpected behavior with [known controller issues](../tests/mappings/CONTROLLER-ISSUES.md).
+   Record which platforms and device families were exercised before deciding
+   whether to promote the tested build to stable.
+
+For an authorized announcement, use `homeyCommunityTopicId` in the manifest
+to find the official topic. Keep setup instructions in the first post and
+testing requests in the second. Label features available only on the test
+channel and verify the public links after editing.
