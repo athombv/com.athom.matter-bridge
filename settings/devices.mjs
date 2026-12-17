@@ -27,7 +27,8 @@ export class DevicesPanel {
     root.className = 'zones';
     this.container.appendChild(root);
 
-    for (const name of [...zones.keys()].sort()) {
+    const names = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
+    for (const name of [...zones.keys()].sort(names.compare)) {
       const zone = this.document.createElement('section');
       zone.className = 'zone';
       const heading = this.document.createElement('h2');
@@ -38,7 +39,11 @@ export class DevicesPanel {
       zone.append(heading, tiles);
       root.appendChild(zone);
 
-      for (const device of zones.get(name)) {
+      const zoneDevices = zones.get(name);
+      zoneDevices.sort((a, b) => {
+        return names.compare(a.name, b.name);
+      });
+      for (const device of zoneDevices) {
         tiles.appendChild(this.renderDevice(device));
       }
     }

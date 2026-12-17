@@ -104,3 +104,23 @@ test('successful selections wait for the API and render source text safely', asy
   assert.equal(document.querySelector('.device-card img, .device-card script'), null);
   assert.equal(document.querySelector('[data-template-device-name]').textContent, device.name);
 });
+
+test('zones and devices sort naturally without changing selections or the source order', (t) => {
+  const devices = [
+    { ...partial, id: 'ten', zoneName: 'Room 10', name: 'Lamp 1' },
+    { ...partial, id: 'last', zoneName: 'Room 2', name: 'Lamp 10' },
+    { ...partial, id: 'first', zoneName: 'Room 2', name: 'lámp 2', isSelected: true },
+  ];
+  const { document, writes } = setup(t, devices);
+  const labels = Array.from(document.querySelectorAll('.zone-name, [data-template-device-name]'), (element) => {
+    return element.textContent;
+  });
+  assert.deepEqual(labels, ['Room 2', 'lámp 2', 'Lamp 10', 'Room 10', 'Lamp 1']);
+  assert.deepEqual(devices.map((device) => { return device.id; }), ['ten', 'last', 'first']);
+  assert.equal(document.querySelector('#selected-count').textContent, '1 selected');
+  const input = document.querySelector('.device input');
+  assert.equal(input.checked, true);
+  input.checked = false;
+  input.dispatchEvent(new document.defaultView.Event('change'));
+  assert.deepEqual(writes, [['POST', '/devices/disable', { deviceId: 'first' }]]);
+});
