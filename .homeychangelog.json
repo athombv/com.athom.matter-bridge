@@ -94,5 +94,8 @@
   },
   "0.10.3": {
     "en": "Water leak and contact sensors now stay reachable when their battery status is unknown. Tuya Local air conditioners now support Cool and Auto. Opening settings during a restart now waits for Matter Bridge to start."
+  },
+  "0.10.4": {
+    "en": "You can now share a Homey light group as one light. New virtual sockets work before you first switch them on. Each bridge now has its own setup code. If you haven’t paired yet, use the code shown in settings. Existing pairings are kept."
   }
 }
