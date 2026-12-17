@@ -33,6 +33,7 @@
     "email": "emile@athom.nl"
   },
   "support": "mailto:apps@athom.nl",
+  "homeyCommunityTopicId": 163644,
   "source": "https://github.com/athombv/com.athom.matter-bridge",
   "api": {
     "startPairing": {
