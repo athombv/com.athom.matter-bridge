@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { Write } from '@matter/main/protocol';
 import { MatterBridgeServer } from '../lib/MatterBridgeServer.mjs';
 import { BridgeHarness } from './mappings/BridgeHarness.mjs';
 
@@ -73,6 +74,93 @@ test('Tuya Local AC exposes cooling and auto and uses its separate power switch'
     { capabilityId: 'ac_mode', value: 'heat' },
     { capabilityId: 'onoff', value: true },
   ]);
+  assert.deepEqual(harness.errors, []);
+});
+
+test('Tuya AC syncs Auto from either side and restores it after power cycling', { timeout: 30000 }, async (t) => {
+  const harness = await BridgeHarness.create([tuya]);
+  t.after(async () => { await harness.close(); });
+  const device = harness.devices.tuya;
+  const endpoint = harness.endpoint(device.id);
+  await harness.write(endpoint, 'Thermostat', 'systemMode', 1);
+  await harness.expectReport(endpoint, 'OnOff', 'onOff', true);
+  await harness.expectReport(endpoint, 'Thermostat', 'systemMode', 1);
+  await checkTargets(harness, endpoint, 2200, 2400);
+  assert.deepEqual(device.writes, [
+    { capabilityId: 'ac_mode', value: 'auto' },
+    { capabilityId: 'onoff', value: true },
+  ]);
+  device.writes.length = 0;
+  device.emit('ac_mode', 'cool');
+  await harness.expectReport(endpoint, 'Thermostat', 'systemMode', 3);
+  await checkTargets(harness, endpoint, 2300, 2300);
+  device.emit('ac_mode', 'auto');
+  await harness.expectReport(endpoint, 'Thermostat', 'systemMode', 1);
+  await checkTargets(harness, endpoint, 2200, 2400);
+  device.emit('onoff', false);
+  await harness.expectReport(endpoint, 'Thermostat', 'systemMode', 0);
+  device.emit('onoff', true);
+  await harness.expectReport(endpoint, 'Thermostat', 'systemMode', 1);
+  await checkTargets(harness, endpoint, 2200, 2400);
+  assert.deepEqual(device.writes, []);
+  assert.deepEqual(harness.errors, []);
+});
+
+async function checkTargets(harness, endpoint, low, high) {
+  for (const [attribute, expected] of [['occupiedHeatingSetpoint', low], ['occupiedCoolingSetpoint', high]]) {
+    await harness.expectReport(endpoint, 'Thermostat', attribute, expected);
+    assert.equal(await harness.read(endpoint, 'Thermostat', attribute), expected);
+  }
+}
+
+test('Tuya AC links both Auto controls to one target across reports and restart', { timeout: 30000 }, async (t) => {
+  const fixture = structuredClone(tuya);
+  fixture.capabilities.onoff.value = true;
+  fixture.capabilities.ac_mode.value = 'auto';
+  fixture.capabilities.target_temperature.value = 27;
+  const harness = await BridgeHarness.create([fixture]);
+  t.after(async () => { await harness.close(); });
+  const device = harness.devices.tuya;
+  const endpoint = harness.endpoint(device.id);
+  const heat = 'occupiedHeatingSetpoint';
+  const cool = 'occupiedCoolingSetpoint';
+
+  await checkTargets(harness, endpoint, 2600, 2800);
+  for (const [target, low, high] of [[16, 1600, 1700], [31, 3000, 3100], [27, 2600, 2800]]) {
+    device.emit('target_temperature', target);
+    await checkTargets(harness, endpoint, low, high);
+  }
+  await harness.restart();
+  assert.equal(harness.endpoint(device.id), endpoint);
+  await checkTargets(harness, endpoint, 2600, 2800);
+  assert.deepEqual(device.writes, []);
+
+  device.rejectWrites = true;
+  await assert.rejects(harness.write(endpoint, 'Thermostat', heat, 2500));
+  await checkTargets(harness, endpoint, 2600, 2800);
+  device.rejectWrites = false;
+  await harness.write(endpoint, 'Thermostat', heat, 2500);
+  await checkTargets(harness, endpoint, 2500, 2700);
+  await harness.write(endpoint, 'Thermostat', cool, 2900);
+  await checkTargets(harness, endpoint, 2700, 2900);
+
+  // Both attributes may be written together, including a wider range than the AC can represent.
+  const cluster = BridgeHarness.cluster('Thermostat').Cluster;
+  for (const [low, high] of [[2400, 2600], [2300, 3000]]) {
+    const result = await harness.peer.interaction.write(Write(
+      Write.Attribute({ endpoint, cluster, attributes: heat, value: low }),
+      Write.Attribute({ endpoint, cluster, attributes: cool, value: high }),
+    ));
+    assert.deepEqual(result.map((response) => { return response.status; }), [0, 0]);
+    await checkTargets(harness, endpoint, low, low + 200);
+  }
+  await harness.write(endpoint, 'Thermostat', heat, 3100);
+  await checkTargets(harness, endpoint, 3000, 3100);
+  await harness.write(endpoint, 'Thermostat', cool, 1600);
+  await checkTargets(harness, endpoint, 1600, 1700);
+  assert.deepEqual(device.writes, [26, 28, 25, 24, 31, 16].map((value) => {
+    return { capabilityId: 'target_temperature', value };
+  }));
   assert.deepEqual(harness.errors, []);
 });
 

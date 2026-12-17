@@ -65,6 +65,8 @@ const phases = [
   'new Homey light groups and virtual sockets work before their first command',
   'water and contact sensors stay reachable without a battery alarm reading',
   'Tuya Local AC exposes cooling and auto and uses its separate power switch',
+  'Tuya AC syncs Auto from either side and restores it after power cycling',
+  'Tuya AC links both Auto controls to one target across reports and restart',
   'Tuya AC upgrades a paired heating-only endpoint and preserves its selected mode',
   'standard thermostat modes take precedence and Gree controls reach Homey',
   'mixed water sensors follow source availability without inventing readings',

@@ -326,6 +326,14 @@ uses a driver-specific `ac_mode` only when there is no standard thermostat mode,
 readable and writable mode supports cooling, and power is writable. It has
 [separate protocol tests](../mapping-air-conditioner.test.mjs) outside the manifest.
 
+In Auto, a Tuya Local AC with heating, cooling and one writable target exposes two linked
+Matter controls. For a 27 °C target the bridge reports 26–28 °C, clipping each end at the
+device limits. Moving the lower control to 25 °C sets Homey to 26 °C and moves the upper
+control to 27 °C. If a request changes both controls, the first changed control determines
+the target. The AC decides when to heat or cool. The displayed range does not describe
+the AC's physical switching thresholds. Devices with separate heating and cooling targets
+keep their independent controls.
+
 PM1 uses the numeric PM1 Concentration Measurement cluster in µg/m³. Voltage and current use
 Electrical Power Measurement in mV and mA. Wrong units, nonnumeric metadata and write-only metadata
 for these three readings are excluded. Zero, fractional and unknown values have independent contracts.
