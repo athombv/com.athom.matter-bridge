@@ -1,6 +1,9 @@
 import { createServer } from 'node:net';
 import { createInterface } from 'node:readline';
+import { randomUUID } from 'node:crypto';
 import { HomeyClient } from '../support/HomeyClient.mjs';
+import { eventually } from '../support/eventually.mjs';
+import { APP_ID } from '../../../scripts/integration/config.mjs';
 import { mappings } from '../../mappings/manifest.mjs';
 import * as clusters from '@matter/main/clusters';
 
@@ -83,7 +86,46 @@ for (const [index, fixture] of mappings.entries()) {
   });
 }
 
+async function addVirtualSocket() {
+  const zone = sources.get('socket').zone;
+  const session = await homey.request('/manager/drivers/pairsession', {
+    method: 'POST', body: { type: 'pair', driverId: 'homey:virtualdrivervirtualsocket:driver', zoneId: zone },
+  });
+  const path = `/manager/drivers/pairsession/${session.id}`;
+  try {
+    const socket = await homey.request(`${path}/device`, {
+      method: 'POST', body: { name: 'Virtual socket', zone, data: { id: randomUUID() }, store: {}, settings: {} },
+    });
+    await homey.share(socket.id, true);
+    return { id: 'virtual-socket', serial: socket.id.replaceAll('-', '') };
+  } finally {
+    await homey.request(path, { method: 'DELETE' });
+  }
+}
+
 async function handle(request) {
+  if (request.createVirtualSocket) {
+    return await addVirtualSocket();
+  }
+  if (request.createLightGroup) {
+    const members = request.createLightGroup.map((key) => { return sources.get(key); });
+    const name = 'Chandelier';
+    await homey.request('/manager/devices/group', {
+      method: 'POST',
+      body: {
+        name, class: 'light', zoneId: members[0].zone,
+        deviceIds: members.map((member) => { return member.id; }),
+      },
+    });
+    let group;
+    await eventually('The built-in light group must be selectable', async () => {
+      const list = await homey.request(`/app/${APP_ID}/devices`);
+      group = list.find((entry) => { return entry.name === name; });
+      return group?.support.canShare;
+    }, true);
+    await homey.share(group.id, true);
+    return { id: 'group', serial: group.id.replaceAll('-', '') };
+  }
   if (request.start) {
     const state = await homey.state();
     if (state.commissioned) {

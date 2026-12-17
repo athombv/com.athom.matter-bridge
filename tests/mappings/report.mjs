@@ -76,6 +76,7 @@ const phases = [
   'restart refreshes a persisted Matter name from Homey',
   'names follow Homey through delayed readiness and disable/re-enable',
   'unknown boolean readings stay unavailable until a known reading arrives',
+  'new Homey light groups and virtual sockets work before their first command',
   'water and contact sensors stay reachable without a battery alarm reading',
   'Tuya Local AC exposes cooling and auto and uses its separate power switch',
   'Tuya AC upgrades a paired heating-only endpoint and preserves its selected mode',

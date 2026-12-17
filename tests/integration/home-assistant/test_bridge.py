@@ -251,6 +251,56 @@ async def services(hass, cases, exchange):
     return checked
 
 
+async def single_entity(hass, case, domain):
+    def matching():
+        ids = entities(hass, [case]).get(case["id"], [])
+        return [eid for eid in ids if eid.startswith(f"{domain}.")]
+
+    await until(matching)
+    [entity] = matching()
+    return entity
+
+
+async def check_virtual_socket(hass, exchange):
+    socket = await exchange({"createVirtualSocket": True})
+    switch = await single_entity(hass, socket, "switch")
+    await until(lambda: hass.states.get(switch) and hass.states.get(switch).state == "off")
+    for state in ("on", "off"):
+        await hass.services.async_call(
+            "switch", f"turn_{state}", {"entity_id": switch}, blocking=True
+        )
+        await until(lambda state=state: hass.states.get(switch).state == state)
+    print("Verified a new Homey virtual socket before any Homey commands")
+
+
+async def check_light_group(hass, exchange):
+    members = ["light-dimmable", "light-color", "light-temperature", "light-extended-color"]
+    initial = {key: {"onoff": True, "dim": 0.5} for key in members}
+    assert not await exchange({"updates": initial})
+    group = await exchange({"createLightGroup": members})
+    light = await single_entity(hass, group, "light")
+    await until(lambda: hass.states.get(light) and hass.states.get(light).state == "on")
+    assert hass.states.get(light).attributes["supported_color_modes"] == ["brightness"]
+    assert not await exchange({"observe": members}), "Sharing a group operated its bulbs"
+
+    await hass.services.async_call("light", "turn_off", {"entity_id": light}, blocking=True)
+    await until(lambda: hass.states.get(light).state == "off")
+    assert await exchange({"observe": members}) == {key: [["onoff", False]] for key in members}
+
+    await hass.services.async_call(
+        "light", "turn_on", {"entity_id": light, "brightness": 191}, blocking=True
+    )
+    await until(lambda: hass.states.get(light).state == "on")
+    snapshot = await exchange({"snapshot": True})
+    for key in members:
+        assert snapshot[key]["onoff"] is True
+        assert abs(snapshot[key]["dim"] - 0.75) < 0.01
+
+    await exchange({"updates": {key: {"onoff": False} for key in members}})
+    await until(lambda: hass.states.get(light).state == "off")
+    print("Verified one Homey group, four bulbs, on/off, dimming and member reports")
+
+
 async def exercise(hass, client, node_id, cases, exchange):
     node = client.get_node(node_id)
     assert node.device_info.productName == "Homey Matter Bridge"
@@ -293,6 +343,9 @@ async def exercise(hass, client, node_id, cases, exchange):
     print("Verified HA state pairs", pairs, "missing at discovery", skipped)
     operations = await reverse(client, node_id, cases, exchange)
     controls = await services(hass, cases, exchange)
+    await check_light_group(hass, exchange)
+    await check_virtual_socket(hass, exchange)
+    assert get_matter(hass).matter_client is client, "Adding devices reloaded the Matter integration"
     required = {c["id"] for c in cases if c["commands"] or c["writes"]}
     tested = {name.split(".")[0] for name in controls}
     assert required - tested <= set(skipped), required - tested
@@ -308,6 +361,7 @@ async def exercise(hass, client, node_id, cases, exchange):
         "missingAtDiscovery": skipped,
         "attributes": sum(len(c["attributes"]) for c in cases),
         "controllerOperations": operations,
+        "additionalDevices": ["light-group", "virtual-socket"],
         "services": controls,
     }
 
@@ -337,6 +391,8 @@ async def commission(hass, exchange):
         await client.remove_node(data.node_id)
         await until(lambda: not client.get_nodes(), 60)
         print("Temporary controller unpaired")
+        # Stop the listener before the shared HTTP session is closed by HA shutdown.
+        assert await hass.config_entries.async_unload(result["result"].entry_id)
 
 
 async def run(root):

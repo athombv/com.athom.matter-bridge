@@ -108,3 +108,26 @@ test('API describes capability support without omitting existing unsupported sel
     unsupportedCapabilities: [{ id: 'alarm_generic', title: 'Alarm' }],
   });
 });
+
+test('the Devices tab offers light groups independently of their members', async () => {
+  const app = createApp();
+  const group = {
+    class: 'light', driverId: 'homey:virtualdrivergroup:driver', flags: [],
+    capabilitiesObj: { onoff: { value: null }, dim: { value: null } },
+    async getZone() { return null; },
+  };
+  const devices = {
+    chandelier: { ...group, id: 'chandelier', settings: { deviceIds: ['bulb'] } },
+    bulb: { ...group, id: 'bulb', driverId: 'homey:app:fixture:light', group: 'chandelier' },
+    curtains: { ...group, id: 'curtains', class: 'curtain' },
+    imported: { ...group, id: 'imported', flags: ['matter'] },
+    button: { ...group, id: 'button', driverId: 'homey:virtualdrivervirtualbutton:driver',
+      class: 'button', capabilitiesObj: { button: {} } },
+  };
+  app.api = { devices: { async getDevices() { return devices; } } };
+  await app.onAPIEnableDevice({ deviceId: 'chandelier' });
+  const list = await app.onAPIGetDevices();
+  assert.deepEqual(list.map(({ id, isSelected, support }) => {
+    return [id, isSelected, support.canShare];
+  }), [['chandelier', true, true], ['bulb', false, true], ['button', false, false]]);
+});
