@@ -124,3 +124,29 @@ test('zones and devices sort naturally without changing selections or the source
   input.dispatchEvent(new document.defaultView.Event('change'));
   assert.deepEqual(writes, [['POST', '/devices/disable', { deviceId: 'first' }]]);
 });
+
+test('vacuum sharing mode updates the capability preview and is locked while shared', async (t) => {
+  const socket = { ...partial.support, unsupportedCapabilities: [{ id: 'vacuumcleaner_state', title: 'State' }] };
+  const native = {
+    canShare: true, supportedCapabilities: socket.unsupportedCapabilities, unsupportedCapabilities: socket.supportedCapabilities,
+  };
+  const robot = {
+    id: 'robot', name: 'Cleaner', isSelected: false, vacuumMode: 'socket', vacuumOptions: { socket, native }, support: socket,
+  };
+  const { panel, document, writes } = setup(t, [robot]);
+  const select = document.querySelector('.vacuum-mode select');
+  assert.equal(select.value, 'socket');
+  select.value = 'native';
+  select.dispatchEvent(new document.defaultView.Event('change'));
+  assert.match(document.querySelector('.device-support').textContent, /Shared: State/);
+  const input = document.querySelector('.device input');
+  input.checked = true;
+  await panel.updateDeviceSelection(robot, input);
+  assert.deepEqual(writes, [['POST', '/devices/enable', { deviceId: 'robot', vacuumMode: 'native' }]]);
+  assert.equal(document.querySelector('.vacuum-mode select').disabled, true);
+  const shared = document.querySelector('.device input');
+  shared.checked = false;
+  await panel.updateDeviceSelection(robot, shared);
+  assert.equal(document.querySelector('.vacuum-mode select').disabled, false);
+  assert.deepEqual(writes[1], ['POST', '/devices/disable', { deviceId: 'robot' }]);
+});

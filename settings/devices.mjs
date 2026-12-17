@@ -69,6 +69,35 @@ export class DevicesPanel {
     this.renderIcon(device, icon);
     card.appendChild(tile);
 
+    if (device.vacuumOptions) {
+      const label = this.document.createElement('label');
+      label.className = 'vacuum-mode';
+      label.textContent = 'Share as';
+      const select = this.document.createElement('select');
+      select.setAttribute('aria-label', `Share ${device.name} as`);
+      for (const [mode, title] of [['socket', 'On/off socket'], ['native', 'Robot vacuum']]) {
+        const option = this.document.createElement('option');
+        option.value = mode;
+        option.textContent = title;
+        select.appendChild(option);
+      }
+      select.value = device.vacuumMode;
+      select.disabled = device.isSelected;
+      select.addEventListener('change', () => {
+        device.vacuumMode = select.value;
+        device.support = device.vacuumOptions[select.value];
+        const replacement = this.renderDevice(device);
+        card.replaceWith(replacement);
+        replacement.querySelector('select').focus();
+      });
+      label.appendChild(select);
+      const note = this.document.createElement('small');
+      note.textContent = device.isSelected
+        ? 'Deselect to change. You may need to update automations.'
+        : 'Robot vacuum is experimental. If it doesn’t appear in Apple Home, use On/off socket.';
+      card.append(label, note);
+    }
+
     const { canShare, supportedCapabilities, unsupportedCapabilities } = device.support;
     const hasNumericAirQuality = supportedCapabilities.some(({ id }) => {
       return ['measure_co2', 'measure_pm1', 'measure_pm10', 'measure_pm25'].includes(id.split('.')[0]);
@@ -146,13 +175,28 @@ export class DevicesPanel {
   async updateDeviceSelection(device, input) {
     const selected = input.checked;
     input.disabled = true;
+    const card = input.closest('.device-card');
+    const select = card.querySelector('select');
+    if (select) {
+      select.disabled = true;
+    }
 
     try {
       const path = selected ? '/devices/enable' : '/devices/disable';
-      await this.Homey.api('POST', path, { deviceId: device.id });
+      const body = { deviceId: device.id };
+      if (selected && device.vacuumMode) {
+        body.vacuumMode = device.vacuumMode;
+      }
+      await this.Homey.api('POST', path, body);
       device.isSelected = selected;
+      if (select) {
+        card.replaceWith(this.renderDevice(device));
+      }
     } catch (error) {
       input.checked = device.isSelected;
+      if (select) {
+        select.disabled = device.isSelected;
+      }
       throw error;
     } finally {
       input.disabled = !device.support.canShare && !device.isSelected;

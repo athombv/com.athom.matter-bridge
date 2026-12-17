@@ -147,6 +147,18 @@ html > body.matter-settings {
   max-width: 140px;
 }
 
+.vacuum-mode,
+.vacuum-mode + small {
+  display: block;
+  margin-top: 8px;
+  font-size: 12px;
+}
+
+.vacuum-mode select {
+  display: block;
+  width: 100%;
+}
+
 .device-support {
   margin-top: 8px;
   font-size: 12px;

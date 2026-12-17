@@ -37,6 +37,17 @@ A group offers the features its bulbs have in common. A dimmable white bulb and 
 color bulb together give you on/off and brightness. You can also share eligible bulbs individually.
 Other group types are omitted.
 
+### Robot vacuums (experimental)
+
+If Homey exposes a writable vacuum state with clean, stop and dock commands, Matter Bridge
+can share the device as a robot vacuum. Some drivers pause the current job when you press Stop.
+Use Return to base to send the vacuum home. Room selection, suction and mop settings aren't included.
+
+Vacuums with an on/off switch keep their socket controls by default. To try the native controls,
+deselect the vacuum in **Devices**, choose **Share as → Robot vacuum**, then select it again.
+This changes the device for every paired controller and may require updating automations.
+If your controller doesn't show the vacuum, repeat these steps with **On/off socket**.
+
 ## Adding or reconnecting a controller
 
 - **No controller paired** — Use the code shown when you open settings. This also applies after

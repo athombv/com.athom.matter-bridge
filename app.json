@@ -55,7 +55,8 @@
       "method": "POST",
       "path": "/devices/enable",
       "body": {
-        "deviceId": "string"
+        "deviceId": "string",
+        "vacuumMode": "string"
       }
     },
     "disableDevice": {

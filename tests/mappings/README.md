@@ -63,6 +63,11 @@ Assertions inspect controller reads and subscription reports, not just server ob
 checks cover delayed readiness, subscription disposal on disable/shutdown, re-enabling, and control
 with existing controller credentials after restart.
 
+`mapping-vacuum.test.mjs` covers the standard Homey `vacuumcleaner_state` capability separately
+from the backend comparison. It checks Matter robot vacuum discovery, cleaning and docking commands,
+unknown readings, driver rejections, socket fallback and restoration. Homey's Matter importer uses
+different job and operational state capabilities, so this test doesn't establish round-trip parity.
+
 `mapping-names.test.mjs` verifies that Homey renames reach controller subscriptions without changing
 endpoint identities, including persisted names after restart, delayed readiness, and re-enabling.
 The source name controls the advertised Matter label; controller-specific display-name overrides
@@ -129,8 +134,8 @@ the source suffix does not hide a precision or naming allowance from the report.
 
 When updating the reference, inspect the backend cluster and fixture changes, update the revision
 and inventory deliberately, and rerun both suites. Do not automatically accept new expected values.
-Missing features such as fan modes/oscillation, tariff/phase breakdowns, tamper alarms, and
-robot-vacuum controls remain follow-up work; they are not silently marked supported by an endpoint smoke test.
+Fan modes and oscillation, tariff and phase breakdowns, tamper alarms, and vacuum room selection
+and cleaning modes remain follow-up work.
 Light/plug OnOff servers select Lighting explicitly, room AC selects DeadFrontBehavior, and
 Level Control selects OnOff and Lighting. The reliability and Matter 0.18 suites exercise timed
 lighting, scenes, XY commands, source rejections and existing controls. XY uses the SDK's wide-RGB

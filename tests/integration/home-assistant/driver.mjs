@@ -1,3 +1,4 @@
+import { addNativeVacuum } from '../support/vacuum.mjs';
 import { createServer } from 'node:net';
 import { createInterface } from 'node:readline';
 import { randomUUID } from 'node:crypto';
@@ -104,6 +105,11 @@ async function addVirtualSocket() {
 }
 
 async function handle(request) {
+  if (request.createVacuum) {
+    const device = await addNativeVacuum(homey);
+    sources.set('vacuum', device);
+    return { id: 'vacuum', serial: device.id.replaceAll('-', '') };
+  }
   if (request.createVirtualSocket) {
     return await addVirtualSocket();
   }

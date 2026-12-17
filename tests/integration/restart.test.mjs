@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { RvcOperationalState } from '@matter/main/clusters/rvc-operational-state';
+import { addNativeVacuum } from './support/vacuum.mjs';
 import { OnOff } from '@matter/main/clusters/on-off';
 import { LevelControl } from '@matter/main/clusters/level-control';
 import { ElectricalPowerMeasurement } from '@matter/main/clusters/electrical-power-measurement';
@@ -28,14 +30,27 @@ test('restart restores current Homey state without re-pairing or sending device 
 
   for (const [cycle, values] of [
     { onoff: false, dim: 0.25, level: 64, power: null, setpoint: 22.5 },
-    { onoff: true, dim: 0.75, level: 191, power: 7.25, setpoint: 19.5 },
+    { onoff: true, dim: 0.75, level: 191, power: 7.25, setpoint: 19.5, vacuum: 'cleaning' },
   ].entries()) {
+    // Keep the first cycle usable against older versions without vacuum support.
+    let robot;
+    let vacuumState;
+    if (values.vacuum) {
+      robot = await addNativeVacuum(homey);
+      devices.push(robot);
+      vacuumState = await matter.path(robot, RvcOperationalState.Cluster, 'operationalState');
+      assert.equal(await matter.value(vacuumState), 66);
+    }
+
     const previousName = light.name;
     await matter.disconnect();
 
     try {
       await homey.stopBridge();
       await homey.report(light, { onoff: values.onoff, dim: values.dim });
+      if (robot) {
+        await homey.report(robot, { vacuumcleaner_state: values.vacuum });
+      }
       await homey.report(socket, { measure_power: values.power });
       await homey.report(thermostat, { target_temperature: values.setpoint });
       light.name = `Restart light ${cycle + 1}`;
@@ -59,6 +74,9 @@ test('restart restores current Homey state without re-pairing or sending device 
     assert.equal(await matter.value(onOff), values.onoff, 'Restart must restore current on/off state');
     assert.equal(await matter.value(level), values.level, 'Restart must restore current dim level');
     assert.equal(await matter.value(power), values.power === null ? null : values.power * 1000);
+    if (robot) {
+      assert.equal(await matter.value(vacuumState), 1, 'Native vacuum must retain its endpoint and refresh from Homey');
+    }
     assert.equal(await matter.value(setpoint), values.setpoint * 100);
     assert.deepEqual(await matter.path(light, OnOff.Cluster, 'onOff'), onOff);
     assert.equal(await matter.endpoint(previousName), undefined, 'Old label must not survive the restart');

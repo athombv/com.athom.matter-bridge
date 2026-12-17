@@ -12,7 +12,7 @@ export default {
     return homey.app.onAPIGetDevices();
   },
   enableDevice: async ({ homey, body }) => {
-    return homey.app.onAPIEnableDevice({ deviceId: body.deviceId });
+    return homey.app.onAPIEnableDevice({ deviceId: body.deviceId, vacuumMode: body.vacuumMode });
   },
   disableDevice: async ({ homey, body }) => {
     return homey.app.onAPIDisableDevice({ deviceId: body.deviceId });
