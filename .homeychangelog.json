@@ -85,5 +85,8 @@
   },
   "0.10.0": {
     "en": "Added support for fan speed, water leak sensors, battery levels and energy readings. The Devices tab now shows which features Homey can share with Matter. What you see depends on your Matter controller.\n\nImproved dimming and light colors, fixed duplicate thermostat commands and restored device updates after restarting the bridge or sharing a device again.\n\nExisting pairings and shared device selections are kept when you update."
+  },
+  "0.10.1": {
+    "en": "Dim-only lights now remember their brightness when you turn them off and restart Matter Bridge. Fixed duplicate updates after sharing a device again and improved handling of long device names with accented characters or emoji."
   }
 }
