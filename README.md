@@ -1,158 +1,72 @@
-# Matter Bridge for Homey Pro
+# Matter Bridge
 
-This app exposes Homey Pro's devices to Matter, so users can include them in Apple Home, Google Home etc.
+Share devices from Homey with a Matter controller such as Apple Home, Google Home or Home Assistant.
+For example, you can dim a Zigbee light from Apple Home and keep using it in your Homey Flows.
+The light stays paired with Homey.
 
-## Pairing platforms
+[Install from the Homey App Store](https://homey.app/en-us/app/com.athom.matter-bridge/) ·
+[Try the test version](https://homey.app/en-us/app/com.athom.matter-bridge/test/) ·
+[Questions and release announcements](https://community.homey.app/t/163644)
 
-Open the app's settings and scan the initial QR code in your first Matter platform.
-Each bridge generates its own setup code and keeps it across restarts. If you saved
-the old shared code before upgrading, use the code now shown in settings instead.
-Already paired platforms stay connected. Keep the QR and numeric codes private.
+This README follows the code on `master`. Check the Store links above for the current stable and test
+versions. GitHub releases have a separate history.
 
-Initial setup shows only pairing, without tabs or a five-minute countdown. After pairing,
-the **Devices** and **Pairing** tabs appear and **Devices** opens automatically.
-Choose the Homey devices to share there, using the existing room
-groups and device tiles. Every connected platform receives the same selection.
+## Getting started
 
-Select a built-in Homey light group to share it as one light. Its bulbs can still
-be shared individually. Homey controls the group and exposes the features all
-members have in common. For example, grouping a dimmable white bulb with a
-dimmable color bulb gives you on/off and brightness controls.
+You'll need a Homey Pro, Homey Pro mini or Homey Self-Hosted Server with Matter support
+and Homey OS 12.9.0 or later.
 
-For a new group without a Homey reading, the bridge initially shows the group as
-on if any bulb is on. Brightness and color are initialized when the bulbs agree.
-After that, the bridge follows Homey's group readings. If the bulbs differ,
-Homey can keep the last group reading until the bulbs agree again.
+1. Install Matter Bridge. In the Homey app, open **More → Settings → Matter Bridge**.
+   In the Homey Web App, open **Settings → Matter Bridge → Configure**.
+2. In your controller's app, add a Matter device. Scan the QR code shown by Homey or enter
+   the numeric code. Keep both codes private.
+3. Back in Matter Bridge, open **Devices** and select what to share. All paired controllers
+   receive the same selection. You can change it later without pairing again.
 
-To connect or re-pair a platform, open **Pairing** and select **Start pairing**. Scan the new QR
-code or copy its numeric code into that platform within five minutes. Each attempt
-has fresh temporary credentials; existing connections and device identities stay
-intact. **Stop pairing** cancels the attempt, including unfinished commissioning.
-Successful pairing, expiry, cancellation, and app shutdown clear the temporary code.
+## What can I share?
 
-Refreshing or leaving settings does not cancel pairing. Settings restores the active
-attempt and its remaining time. Switching tabs preserves device selections and keeps
-pairing open. The numeric code has a dedicated **Copy** button. If another platform opened pairing, continue there
-or wait for it to finish. Restarting the app closes temporary pairing and preserves
-established connections and selected devices.
+Supported devices include lights, sockets, thermostats, locks, blinds and sensors. The available
+controls and readings depend on the device's Homey capabilities and the controller you use.
+Devices already paired to Homey via Matter are omitted from the list.
+
+From **0.10.0**, the Devices tab flags devices with limited or no support. Expand **Partly shared**
+to see which features are included and which are left out.
+
+From **0.10.4**, you can share a built-in Homey light group as one light.
+A group offers the features its bulbs have in common. A dimmable white bulb and a dimmable
+color bulb together give you on/off and brightness. You can also share eligible bulbs individually.
+Other group types are omitted.
+
+## Adding or reconnecting a controller
+
+- **No controller paired** — Use the code shown when you open settings. This also applies after
+  you remove the last controller. From **0.10.4**, each bridge generates its own initial code.
+  If you saved a code before upgrading, use the one now shown in settings. Existing pairings are kept.
+- **At least one controller paired** — Open **Pairing → Start pairing**. Use the temporary QR
+  or numeric code within five minutes. **Stop pairing** cancels the attempt without removing
+  existing connections. If a controller opened pairing, continue in that controller's app.
+
+Closing settings or switching tabs keeps the attempt open. Reopening settings shows the remaining
+time. Successful pairing, cancellation, expiry or an app restart ends the temporary session.
 
 ## Runtime and tests
 
-Requires Homey **12.9.0 or later**, the [Node.js 22 app baseline](https://apps.developer.homey.app/upgrade-guides/node-22).
-`homey-api` is pinned to **3.19.4** and Matter.js to **0.18.2**. Matter.js supports
-Node.js **22.13.0 or later** on the Node 22 release line; this upgrade was verified with **22.20.0**.
-`homey-api` declares Node.js 24 or later; using it on Node.js 22 is a deliberate,
-tested compatibility exception. Accept the npm engine warning without changing
-dependency metadata or npm engine settings. Recheck this exception when upgrading.
+Use Node.js 22.20 on the Node 22 release line to reproduce the app tests. Allow local UDP and
+multicast. The tests use simulated devices and disposable Matter controllers.
 
-Under Node.js 22:
-
-```bash
+```sh
 npm ci
 npm test
 ```
 
-The tests exercise real Matter controllers over local UDP/mDNS with in-memory
-storage, including multiple fabrics, rollback, cancellation, expiry, competing
-platforms, and restart. A disk fixture generated by Matter.js 0.15.6 verifies that
-existing fabrics and endpoint identities survive the upgrade and that both original
-controller credentials still allow control without pairing again. Device mapping
-tests verify discovery, values, subscriptions, commands, rejection, and lifecycle behavior
-for lights, sockets, thermostats, air conditioners, locks, covers, and sensors.
-The 0.18 upgrade retains endpoint IDs and device types. Additional 0.17.9 storage tests preserve
-controller caches, group membership, saved scenes and credentials, with no physical writes during
-startup. Conformance is checked explicitly; smoke alarms without verified power-source metadata
-retain their existing mapping and the documented Power Source composition warning.
-Regression checks keep lock and on/off reports tied to Homey confirmation and verify that manual
-off actions and rejected timed commands cannot leave an unexpected switch-off scheduled.
-The bridge fits names into 32 UTF-8 bytes without splitting code points. Tests also cover
-migration of 0.18.0 subscriptions and session records, and group commands with message privacy.
-Run `npm run test:mappings` for these tests, or `npm run test:mappings:report` to generate
-a coverage report. The optional Node 24 backend comparison and its pinned Homey OS reference
-are documented in [the mapping test guide](tests/mappings/README.md).
-The tests also exercise the settings panel with mocked Homey responses
-and `homey-api` loading, `createAppAPI`, discovery, capability subscriptions, and
-reconnection against a local HTTP/Socket.IO fixture. A storage-lock test starts the
-bridge over a lock left behind by a killed process. Allow local multicast for the
-Matter integration test. No physical devices or existing Homey pairings are used.
+- [Development](docs/development.md) covers the Homey CLI, standalone mode and storage.
+- [Mapping tests](tests/mappings/README.md) cover discovery, reports and commands.
+- [SHS integration tests](docs/integration-testing.md) install the app in disposable Docker
+  environments. Run `npm run test:integration` for smoke or add `-- --scenario home-assistant`
+  to exercise every manifest variant through the Home Assistant integration.
+- [Combined verification](docs/integration-testing.md#combined-compatibility-report) adds a
+  private Homey OS checkout and a separate Node.js 24 executable. Public tests work without them.
+- [Release checklist](docs/releasing.md) covers packaging, upgrade tests and controller checks.
 
-On Homey, the app removes Matter.js's storage lock (`matter.lock`, `matter.pid`)
-before starting. A lock left behind by a killed process (for example when Homey
-reboots for a firmware update) would otherwise block every start: Matter.js only
-reclaims a lock whose PID is reported as gone, and inside Homey's app container the
-recorded PID can look alive. Homey runs a single instance of the app, so a lock found
-at startup is always stale. Standalone mode keeps Matter.js's default lock handling.
-
-The upgrade configures storage through `storage.path`; existing file storage is
-detected automatically at the same location. Device mappings supply newly required
-attributes and keep optional features aligned with the Homey capabilities. Multi-admin
-pairing works in both versions. The upgrade brings the newer library's
-[fixes and protocol support](https://github.com/matter-js/matter.js/blob/v0.17.9/CHANGELOG.md).
-
-Use the Homey CLI's supported Node version for packaging:
-
-```bash
-homey app validate --level verified
-npm audit --omit=dev
-homey app install
-```
-
-Use the normal install command so the CLI packages production dependencies and excludes tests.
-`--skip-build` packages the source directory directly in Homey CLI 4.4.4 and bypasses that preparation.
-Do not use `--clean` when updating an existing installation. Acceptance testing on
-Homey requires adding a second external platform, verifying both control the same
-selected devices, and repeating those checks after an app restart.
-
-The production audit on 2026-09-08 reports seven affected dependency entries
-(three high, four moderate) in the existing `homey-api` dependency tree, unchanged
-by this update. Updating these transitive dependencies is separate work.
-
-## Usage
-
-```bash
-$ homey app run --remote
-```
-
-We need to run with `--remote` due to the userdata, mDNS advertisements and IP address.
-
-## Usage (Standalone)
-
-To run on your Mac/Linux PC for faster debugging:
-
-```bash
-$ npm run standalone
-```
-
-This will run a separate server, but you don't need to upload it to Homey Pro every time, which saves a lot of precious development time. It automatically reloads on file changes.
-
-Scan the QR code in the interactive terminal with your first Matter platform.
-When you remove the last controller, the terminal shows the new pairing codes automatically.
-Standalone mode stores its setup code in `.matter/` and omits codes from redirected output.
-
-> See .envrc.sample for the required environment variables.
-
-## Specification
-
-Download the latest *Matter Application Cluster Specification* from https://csa-iot.org/developer-resource/specifications-download-request/.
-
-## Verify compatibility with Homey OS
-
-Use Node 22.20, Homey CLI 4.4.4, local Linux Docker and a [prepared Homey OS checkout](tests/mappings/README.md).
-After `npm ci`, run the protocol contracts, backend comparison and both native SHS round trips together.
-
-```sh
-npm run verify -- --backend-path ../node-homey-os --backend-node /path/to/node24
-```
-
-With a sibling checkout and `HOMEY_BACKEND_NODE` set to the Node 24 executable, run `npm run verify`.
-The [testing guide](docs/integration-testing.md#combined-compatibility-report) explains the report and how to test a modified backend.
-
-## Backend integration tests
-
-Two additional [integration scenarios](docs/integration-testing.md#upgrade-and-home-assistant-checks) run in CI.
-Use `npm run test:integration -- --scenario home-assistant` to exercise every mapping through Home Assistant.
-Use `npm run test:integration -- --scenario upgrade` to check a paired 0.9.2 installation after updating the app.
-
-Run the installed app against disposable Homey SHS devices and a Matter controller with `npm run test:integration`. For a persistent local backend, device controls, focused regressions, and reports, see [the integration testing guide](docs/integration-testing.md).
-
-Run `npm run test:integration -- --scenario roundtrip` to automatically pair the bridge back into the same SHS and test imported Homey devices against their original fixture drivers. Pairing and assertions use APIs; no UI is needed. The existing Matter.js controller scenarios remain separate.
+To [report a device issue](https://github.com/athombv/com.athom.matter-bridge/issues/new?template=device-not-working-or-missing-functionality.md),
+include the model, versions and steps to reproduce. Keep device exports, pairing codes and logs private.

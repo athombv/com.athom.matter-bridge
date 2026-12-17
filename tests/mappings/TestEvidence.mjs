@@ -44,12 +44,16 @@ export class TestEvidence {
     if (result.code !== 1 || result.signal !== null) {
       return false;
     }
+    if (!mutation.evidence) {
+      return false;
+    }
+
     return failures.some((failure) => {
       if (failure.failureType !== 'testCodeFailure') {
         return false;
       }
-      if (mutation.testName) {
-        return failure.name === mutation.testName;
+      if (mutation.testName && failure.name !== mutation.testName) {
+        return false;
       }
       return failure.messages.some((message) => {
         return message.includes(mutation.evidence);

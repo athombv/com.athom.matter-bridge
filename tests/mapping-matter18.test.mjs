@@ -12,7 +12,7 @@ const light = mappings.find((fixture) => {
 });
 const options = { optionsMask: { executeIfOff: true }, optionsOverride: { executeIfOff: true } };
 
-test('Matter 1.6.1 validates every mapping without hiding conformance warnings', { timeout: 60000 }, async (t) => {
+test('Matter 1.6.1 validates every manifest variant without hiding conformance warnings', { timeout: 60000 }, async (t) => {
   const harness = await BridgeHarness.create(mappings);
   t.after(async () => {
     await harness.close();

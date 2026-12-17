@@ -25,8 +25,8 @@ test('saturation reports preserve hue without publishing inactive XY coordinates
       device.emit(capability, value);
       await harness.expectReport(endpoint, 'ColorControl', 'currentSaturation', encoded);
       assert.equal(await harness.read(endpoint, 'ColorControl', 'currentHue'), 127);
-      assert.equal(await harness.read(endpoint, 'ColorControl', 'currentX'), x);
-      assert.equal(await harness.read(endpoint, 'ColorControl', 'currentY'), y);
+      assert.equal(await harness.read(endpoint, 'ColorControl', 'currentX'), x, 'Saturation changed inactive X');
+      assert.equal(await harness.read(endpoint, 'ColorControl', 'currentY'), y, 'Saturation changed inactive Y');
     }
     assert.deepEqual(device.writes, []);
   }

@@ -15,7 +15,7 @@
     "en": "Matter Bridge"
   },
   "description": {
-    "en": "Expose Homey Pro's devices to Matter."
+    "en": "Share Homey devices with Matter controllers."
   },
   "category": [
     "tools"

@@ -4,7 +4,13 @@ This suite packages and installs the app in a disposable Homey Self-Hosted Serve
 
 ## Requirements and first run
 
-Use Linux with a local Docker Engine, Node.js 22.20 or newer, and Homey CLI 4.4.4. The SHS container requires privileged mode. Docker Desktop and remote Docker daemons are not currently verified; the runner uses local bind mounts and IPv6 Docker networking.
+Use Linux with a local Docker Engine. The runner needs privileged containers, local bind mounts
+and IPv6 Docker networking. Docker Desktop and remote daemons have not been verified.
+
+The [CI workflow](../.github/workflows/integration.yml) runs the following commands on Node.js 22.20.
+This is a tested exception to [Homey CLI 4.4.4's declared Node.js 24 minimum](https://github.com/athombv/node-homey/blob/v4.4.4/package.json#L27-L29).
+For a supported CLI installation, install it under Node.js 24 and make that executable available
+to the runner. See [runtime details](development.md#choose-a-runtime).
 
 ```sh
 npm ci
@@ -34,8 +40,9 @@ the dependencies of the [pinned backend revision](../tests/mappings/README.md#co
 npm run verify -- --backend-path ../node-homey-os --backend-node /path/to/node24
 ```
 
-The backend defaults to `../node-homey-os`. The adapter uses `HOMEY_BACKEND_NODE` or the current
-Node executable if no path is specified. To compare a different revision or tracked local edits,
+When running the app tests on Node 22, pass a Node 24 executable via `--backend-node` as above
+or set `HOMEY_BACKEND_NODE`. Without either option the adapter uses the current Node executable.
+The backend defaults to `../node-homey-os`. To compare a different revision or tracked local edits,
 append `--allow-backend-revision-mismatch`. The report marks these comparisons as exploratory.
 
 Open the printed `output/verification/run-*/compatibility.md` path. Each run has fresh logs,
@@ -83,13 +90,15 @@ npm run test:integration -- --ref origin/master
 # The re-sharing regression fails on this pre-fix framework baseline.
 npm run test:integration -- --scenario reshare --ref 3f488d8
 
-# Fetch #40, then run exactly the same scenario against its app code.
-git fetch origin pull/40/head:refs/remotes/origin/pr-40
-npm run test:integration -- --scenario reshare --ref origin/pr-40
+# Use the current commit for the passing comparison. Omit --ref to include local changes.
+npm run test:integration -- --scenario reshare --ref HEAD
 
-# A persistent lab can also install an arbitrary ref.
-npm run shs -- up --ref origin/pr-40
+# A persistent lab can also install a specific ref.
+npm run shs -- up --ref HEAD
 ```
+
+The original fix in #40 predates the initial-state checks added for #33. Running today's
+scenario against #40 alone can fail on the first on/off read after re-sharing.
 
 `reshare` repeats removal/recreation three times, writes state while unshared, exercises repeated enable/disable calls, and verifies live updates, dimming, unchanged control-device identity, push reports on the original subscription, and commands back to SHS. It runs as a normal CI job alongside the other integration scenarios. Run it locally with `--scenario reshare`; the default local command still selects the smoke scenario. A regression failure exits nonzero.
 
@@ -108,7 +117,11 @@ A second test starts with a fresh, unpaired 0.9.2 installation. It upgrades with
 
 The Home Assistant scenario packages every mapping in the [manifest](../tests/mappings/manifest.mjs) as a driver-backed fixture. It runs stock Home Assistant Core 2026.9.2 with Matter Server 1.6.2 inside the temporary SHS network. Docker provides Python and the Home Assistant dependencies. The runner installs the separate Matter Server lockfile in the run directory. No household installation, credentials or LAN pairing are needed.
 
-The group and virtual socket checks add endpoints after commissioning. Matter Server 1.4.0 could send `endpoint_added` before `node_updated`, causing Home Assistant to disconnect while looking up the new endpoint. The test server includes the [event ordering fix](https://github.com/matter-js/matterjs-server/blob/main/CHANGELOG.md#150-2026-10-20).
+The scenario also adds a light group and virtual socket after commissioning.
+Driver-specific cases outside the manifest, such as Tuya Local's `ac_mode` adapter, have
+[separate Matter.js tests](../tests/mapping-air-conditioner.test.mjs).
+
+Matter Server 1.4.0 could send `endpoint_added` before `node_updated`, causing Home Assistant to disconnect while looking up the new endpoint. The test server includes the [event ordering fix](https://github.com/matter-js/matterjs-server/blob/main/CHANGELOG.md#150-2026-10-20).
 
 The test matches all devices by serial and endpoints by label. It checks initial and updated Matter attributes, selected HA entity states, exact driver write counts for commands and attribute writes, and native HA service calls. Source updates must never send a command back to a driver. The only discovery exception is an absent lock entity when the initial state is unknown (`lock-null`). HA may create it later. If the entity exists at discovery it must report unknown. The Matter values and both lock operations remain mandatory.
 
@@ -201,7 +214,7 @@ capabilities, not every possible Matter command or combination of values.
 
 `seed.mjs` creates five bootstrap records from literals: synthetic Homey identity, a synthetic local owner, a root zone, and the power-user/virtual-device flags. The test password hash is generated locally. Nothing is copied from an activated Homey database or the private web-app/backend repositories. Device and pairing records are generated during each run.
 
-Only source scripts, synthetic fixture definitions, image configuration and documentation belong in Git. `output/` is ignored; `tests/`, `scripts/`, `docs/` and `output/` are excluded from Homey app packages. Runtime device data lives in owned Docker volumes and controller storage in the temporary controller container.
+Only source scripts, synthetic fixture definitions, image configuration and documentation belong in Git. `output/` is ignored; `AGENTS.md`, `tests/`, `scripts/`, `docs/` and `output/` are excluded from Homey app packages. Runtime device data lives in owned Docker volumes and controller storage in the temporary controller container.
 
 The default image is `:latest` in `scripts/integration/config.mjs`, so new backend regressions surface without a pin update. After pulling, the runner uses the resolved immutable image ID for every container in that run. A retained lab keeps that image until `down` then `up`; device-control commands do not upgrade it midway through testing.
 

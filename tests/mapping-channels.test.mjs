@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { MatterBridgeServer } from '../lib/MatterBridgeServer.mjs';
+import { CapabilityGroups } from '../lib/mappings/CapabilityGroups.mjs';
 import { SimulatedDevice } from './mappings/SimulatedDevice.mjs';
 import { BridgeHarness } from './mappings/BridgeHarness.mjs';
 import { DeviceTypeConformanceService } from '@matter/main';
@@ -9,7 +10,7 @@ const writable = (value) => {
   return { value, getable: true, setable: true, type: typeof value };
 };
 
-test('only implemented official capability bases with compatible measurement metadata are shared', () => {
+test('unsupported driver fields and incompatible measurement metadata are excluded', () => {
   const device = new SimulatedDevice({
     id: 'policy', class: 'fan', capabilities: {
       onoff: writable(true),
@@ -29,6 +30,18 @@ test('only implemented official capability bases with compatible measurement met
   const support = MatterBridgeServer.getDeviceSupport(device);
   assert.deepEqual(support.supportedCapabilities, ['onoff', 'measure_current.valid', 'measure_pm1.valid']);
   assert.equal(support.unsupportedCapabilities.length, 9);
+});
+
+test('a secondary channel write preserves its Homey capability suffix', async () => {
+  const source = new SimulatedDevice({
+    id: 'channels', class: 'light', capabilities: { dim: writable(1), 'dim.secondary': writable(0) },
+  });
+  const secondary = CapabilityGroups.forDevice(source).find((group) => {
+    return group.suffix === 'secondary';
+  });
+
+  await secondary.device.setCapabilityValue({ capabilityId: 'dim', value: 0.5 });
+  assert.deepEqual(source.writes, [{ capabilityId: 'dim.secondary', value: 0.5 }], 'Dim write lost its channel suffix');
 });
 
 test('independent light channels route full capability IDs and retain identity after restart', { timeout: 60000 }, async (t) => {

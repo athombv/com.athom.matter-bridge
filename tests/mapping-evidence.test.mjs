@@ -50,11 +50,15 @@ console.log(JSON.stringify({ outcomes, failures }));
   assert.equal(evidence.require('skipped'), 'SKIP', 'A later same-name pass cannot erase missing coverage');
 
   const failedRun = { code: 1, signal: null, output: 'executed\nskipped\nunrelated assertion' };
-  assert.equal(TestEvidence.detectsMutation(failedRun, { testName: 'executed' }, failures), false);
+  const expected = { testName: 'unrelated failure', evidence: 'unrelated assertion' };
+  assert.equal(TestEvidence.detectsMutation(failedRun, expected, failures), true);
+  assert.equal(TestEvidence.detectsMutation(failedRun, { ...expected, testName: 'executed' }, failures), false);
   assert.equal(TestEvidence.detectsMutation(failedRun, { evidence: 'executed' }, failures), false);
-  assert.equal(TestEvidence.detectsMutation(failedRun, { testName: 'unrelated failure' }, failures), true);
+  assert.equal(TestEvidence.detectsMutation(failedRun, { testName: expected.testName }, failures), false);
+  assert.equal(TestEvidence.detectsMutation(failedRun, { ...expected, evidence: 'wrong cause' }, failures), false);
+  assert.equal(TestEvidence.detectsMutation(failedRun, { ...expected, evidence: '' }, failures), false);
   assert.equal(TestEvidence.detectsMutation(failedRun, { evidence: 'unrelated assertion' }, failures), true);
-  assert.equal(TestEvidence.detectsMutation(failedRun, { testName: 'unrelated failure' }, [
+  assert.equal(TestEvidence.detectsMutation(failedRun, expected, [
     { name: 'unrelated failure', failureType: 'testTimeoutFailure', messages: ['unrelated assertion'] },
   ]), false);
   assert.equal(TestEvidence.detectsMutation({ code: null, signal: 'SIGKILL' }, { evidence: 'unrelated assertion' }, failures), false);

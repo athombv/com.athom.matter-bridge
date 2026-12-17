@@ -34,15 +34,21 @@ Leave `MAPPING_CASE` unset for all release checks.
 candidate. Run the remaining checks separately, including `upgrade` and
 `home-assistant`. Record unavailable checks and any cleanup failures.
 
-Check which baseline the [upgrade scenario](../tests/integration/upgrade.test.mjs)
-uses before describing the upgrade path tested. For pairing changes, check
-both an existing pairing and a bridge that has never been paired.
+Check the [baseline commit packaged by the runner](../scripts/integration/run.mjs)
+and the [upgrade assertions](../tests/integration/upgrade.test.mjs) before describing
+the upgrade path tested. For pairing changes, check both an existing pairing and
+a bridge that has never been paired.
 
 ## Publish and verify the requested channel
 
-1. Use the [publish workflow](../.github/workflows/homey-app-publish.yml) or
-   `homey app publish` to upload the candidate once. Check the build ID, version
-   and changelog in Homey Developer Tools before selecting the requested channel.
+1. Upload the tested candidate once. The [publish workflow](../.github/workflows/homey-app-publish.yml)
+   requires the repository's `HOMEY_PAT` secret. For a local upload, check the
+   version and changelog and make sure any ignored `env.json` contains only
+   values intended for publication. The CLI submits those values with the build.
+   Run `homey app publish` and **answer No to the version bump**. The
+   [interactive prompt defaults to Yes](https://github.com/athombv/node-homey/blob/v4.4.4/lib/App.js#L1471-L1494).
+   Verify the build ID, version and changelog in Homey Developer Tools before
+   selecting the requested channel.
 2. Confirm the build is available on that channel in the App Store. After a
    test release, verify that stable still points to the previous stable build.
 3. For an authorized live check, record the pairing, selected devices, controller

@@ -8,7 +8,7 @@ const socket = {
   capabilities: { onoff: { value: true, setable: true }, measure_power: { value: 1.25 } },
 };
 
-test('bulk additions expose complete descriptors and working subscriptions', { timeout: 60000 }, async (t) => {
+test('bulk additions preserve endpoint structure and report power and water changes', { timeout: 60000 }, async (t) => {
   const harness = await BridgeHarness.create([socket]);
   t.after(async () => {
     await harness.close();

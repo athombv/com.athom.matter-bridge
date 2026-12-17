@@ -1,7 +1,7 @@
 import { artifacts as directory } from './artifacts.mjs';
 import { run } from 'node:test';
 import { spec } from 'node:test/reporters';
-import { mkdir, writeFile, readFile, rm } from 'node:fs/promises';
+import { mkdir, readdir, writeFile, readFile, rm } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { mappingCoverage } from './coverage.mjs';
 import { mappings } from './manifest.mjs';
@@ -17,28 +17,14 @@ await rm(surfaceFile, { force: true });
 
 const evidence = new TestEvidence();
 let failed = false;
-const stream = run({
-  concurrency: 3,
-  files: [
-    fileURLToPath(new URL('../mapping-behavior.test.mjs', import.meta.url)),
-    fileURLToPath(new URL('../mapping-inventory.test.mjs', import.meta.url)),
-    fileURLToPath(new URL('../mapping-infrastructure.test.mjs', import.meta.url)),
-    fileURLToPath(new URL('../mapping-upgrade.test.mjs', import.meta.url)),
-    fileURLToPath(new URL('../mapping-names.test.mjs', import.meta.url)),
-    fileURLToPath(new URL('../mapping-availability.test.mjs', import.meta.url)),
-    fileURLToPath(new URL('../mapping-discovery.test.mjs', import.meta.url)),
-    fileURLToPath(new URL('../mapping-fan.test.mjs', import.meta.url)),
-    fileURLToPath(new URL('../mapping-air-conditioner.test.mjs', import.meta.url)),
-    fileURLToPath(new URL('../mapping-fahrenheit.test.mjs', import.meta.url)),
-    fileURLToPath(new URL('../mapping-channels.test.mjs', import.meta.url)),
-    fileURLToPath(new URL('../mapping-light-controls.test.mjs', import.meta.url)),
-    fileURLToPath(new URL('../mapping-command-reliability.test.mjs', import.meta.url)),
-    fileURLToPath(new URL('../mapping-matter18.test.mjs', import.meta.url)),
-    fileURLToPath(new URL('../mapping-review.test.mjs', import.meta.url)),
-    fileURLToPath(new URL('../mapping-evidence.test.mjs', import.meta.url)),
-    fileURLToPath(new URL('../mapping-power.test.mjs', import.meta.url)),
-  ],
+// Keep the report's suite selection in sync with npm run test:mappings.
+const tests = new URL('../', import.meta.url);
+const files = (await readdir(tests)).filter((name) => {
+  return name.startsWith('mapping-') && name.endsWith('.test.mjs');
+}).sort().map((name) => {
+  return fileURLToPath(new URL(name, tests));
 });
+const stream = run({ concurrency: 3, files });
 stream.on('test:pass', (result) => {
   evidence.record('test:pass', result);
 });
@@ -70,7 +56,7 @@ try {
 const phases = [
   'bridge mapping contracts through a Matter controller',
   'every mapping restores current Homey state with an existing pairing',
-  'previous release storage upgrades every mapping without pairing again',
+  '0.9.0 storage retains paired endpoints alongside new variants',
   'legacy color values outside current limits restore the paired light before validation',
   'Homey renames reach the controller without replacing the device',
   'restart refreshes a persisted Matter name from Homey',
@@ -82,9 +68,10 @@ const phases = [
   'Tuya AC upgrades a paired heating-only endpoint and preserves its selected mode',
   'standard thermostat modes take precedence and Gree controls reach Homey',
   'mixed water sensors follow source availability without inventing readings',
-  'bulk additions expose complete descriptors and working subscriptions',
+  'bulk additions preserve endpoint structure and report power and water changes',
   'existing on/off fan upgrades in place and handles official speed, off and unknown readings',
   'removing custom speed preserves a paired fan on/off endpoint',
+  'a secondary channel write preserves its Homey capability suffix',
   'independent light channels route full capability IDs and retain identity after restart',
   'saturation reports preserve hue without publishing inactive XY coordinates',
   'light feedback never echoes a dim command and explicit stops target the active mode',
@@ -99,9 +86,12 @@ const phases = [
   'a cover with position and movement capabilities preserves its endpoint and can stop',
   'brightness limits couple on/off through Homey and honor execution while off',
   'an unchanged hue target still switches the physical color mode and preserves rejected state',
-  'Matter 1.6.1 validates every mapping without hiding conformance warnings',
+  'Matter 1.6.1 validates every manifest variant without hiding conformance warnings',
   'XY color commands preserve existing light identity and control the source',
   'lighting feature commands control the source and preserve rejection behavior',
+  'privacy-enabled group commands reach only group members before and after restart',
+  'Matter.js migrates legacy resumption records and loads the original persisted subscription',
+  '0.18.0 storage reconnects without pairing and retains names, identities and reports',
   '0.17.9 pairing, controller cache, groups and scenes survive the 0.18 upgrade',
   'lock commands retain Homey control while honoring the SDK operating-mode checks',
   'lock state changes only after Homey confirms physical completion',

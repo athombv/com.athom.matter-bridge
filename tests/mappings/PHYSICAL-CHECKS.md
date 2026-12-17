@@ -1,6 +1,8 @@
 # Physical release checks
 
-Use devices you already own. Start with Google Home; additional controller platforms are optional.
+Use authorized test devices and record the controller used. For ordinary mapping checks,
+start with an available controller. For multi-admin changes, verify the same selection and
+commands on two paired controllers before and after restarting the bridge.
 Mark unavailable device families **not physically tested**. Synthetic tests still exercise their
 mapping contracts. Keep completed inventories, screenshots, real device names, addresses and logs
 under the ignored `tests/mappings/artifacts/` directory, not in this public template.
@@ -17,7 +19,7 @@ under the ignored `tests/mappings/artifacts/` directory, not in this public temp
 | Available device | Checks |
 | --- | --- |
 | Any shared device | Existing device remains available after update; no duplicate or lost pairing. Change it in Homey, then confirm the controller updates. Change it in the controller, then confirm Homey and the physical device agree. |
-| Color/temperature light | Start in temperature mode; Google shows a white temperature. Switch to a color and back through both apps. Check brightness while on and off, plus on/off. Reopen Google Home and verify the displayed mode and color. |
+| Color/temperature light | Start in temperature mode. Switch to a color and back through both apps. Check brightness while on and off, plus on/off. Reopen the controller app and verify the displayed mode and color. |
 | Other lights | On/off, low and full brightness where supported, warm/cool limits where supported. |
 | Socket | On/off from both apps; power display follows a safely observed load change where supported. |
 | Thermostat | Supported modes only; fractional setpoints; separate cooling target where supported. Use safe operating values appropriate to the installation. |

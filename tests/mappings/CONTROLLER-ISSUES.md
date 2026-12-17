@@ -1,6 +1,10 @@
 # Controller observations
 
-## Home Assistant bulk discovery
+## Home Assistant bulk discovery with Matter Server 1.4.0
+
+This observation predates the [event ordering fix and the isolated 1.6.2 checks](../../docs/integration-testing.md#upgrade-and-home-assistant-checks).
+The current Home Assistant scenario adds two devices after pairing. Repeating the
+50-device case on a newer server would require a separate run.
 
 Observed with Home Assistant 2026.9.2 and Matter Server 1.4.0, using the Matter.js server.
 Adding bridged endpoints while already paired can cause `endpoint_added_callback` to raise
@@ -30,8 +34,9 @@ See the [Matter Server protocol](https://github.com/matter-js/matterjs-server/bl
 An [upstream Home Assistant issue](https://github.com/home-assistant/core/issues/180171) reports the
 same exception across other bridged devices. Its existence does not prove every report has one cause.
 
-The bridge test adds 50 synthetic devices while paired, checks all final descriptor relationships
-and values, and observes subsequent reports. This verifies the direct Matter boundary. It does not
+The [direct Matter test](../mapping-discovery.test.mjs) adds 25 sockets and 25 mixed water
+and temperature sensors while paired. It checks endpoint structure and reachability,
+then verifies power and water values and reports. It does not
 claim to fix ordering in the server/client WebSocket connection. No controller code, installed
 services, pairings or entity registry entries were changed as part of this investigation.
 

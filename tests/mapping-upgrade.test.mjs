@@ -139,7 +139,7 @@ test(
 );
 
 test(
-  'previous release storage upgrades every mapping without pairing again',
+  '0.9.0 storage retains paired endpoints alongside new variants',
   { timeout: 600000 },
   async (t) => {
     const storageFixture = JSON.parse(
@@ -174,7 +174,7 @@ test(
           assert.deepEqual(
             await harness.read(endpoint, attribute.cluster, attribute.name),
             attribute.expected,
-            `${fixture.id}/${attribute.name}: previous-release upgrade`,
+            `${fixture.id}/${attribute.name}: upgrade from 0.9.0`,
           );
           await harness.expectReport(
             endpoint,

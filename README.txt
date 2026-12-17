@@ -1,33 +1,33 @@
-Bridge your devices from Homey Pro to another Matter controller, such as Apple Home, Google Home, Amazon Alexa, Samsung SmartThings and Home Assistant.
+Share devices from Homey Pro, Homey Pro mini or Homey Self-Hosted Server with Matter controllers such as Apple Home, Google Home and Home Assistant. For example, you can dim a Zigbee light in Apple Home while it stays paired with Homey and keeps working in your Flows.
 
 SUPPORTED DEVICES
-— On/Off Lights, Dimmable Lights, Color Lights & Temperature Lights
-— Plug-in Sockets
-— Thermostats & Air Conditioners
-— Fans with Speed Control
+Examples include
+— On/off, dimmable, color and tunable white lights
+— Plug-in sockets
+— Thermostats, heat pumps and air conditioners
+— Fans with speed control
 — Locks
-— Blinds, Curtains, Roller Shutters
-— Door/Window Sensors
-— Temperature, Humidity & Light Sensors
-— Motion & Occupancy Sensors
-— Air Quality Sensors, including CO and CO₂ measurements
-— Smoke Alarms & Water Leak Sensors
-— Power, Energy & Battery Readings
+— Blinds, curtains and roller shutters
+— Door and window sensors
+— Temperature, humidity and light sensors
+— Motion and occupancy sensors
+— Air quality sensors, including CO and CO₂ measurements
+— Smoke alarms and water leak sensors
+— Devices that report power, energy or battery levels
 
-The Devices tab shows which features Homey can share. Each Matter controller decides which features it displays.
+The Devices tab flags devices with limited or no support. Expand Partly shared to see which features Homey can share. Each Matter controller decides which features it displays.
 
-Select a Homey light group in the Devices tab to control it as one light. You can still share individual bulbs separately.
+You can share a built-in Homey light group as one light and share eligible bulbs individually. Other groups and devices already paired to Homey via Matter won't appear in the list.
 
-USAGE
-After installing the app, visit the app's settings.
+GETTING STARTED
+1. In the Homey app, open More → Settings → Matter Bridge. In the Homey Web App, open Settings → Matter Bridge → Configure.
+2. In your controller's app, add a Matter device and scan the QR code shown by Homey.
+3. Back in Matter Bridge, open Devices and select what to share.
 
-Within the Homey app for iOS/Android, navigate to More (⋯) → Settings → Matter Bridge.
-Within the Homey Web App, navigate to Settings (⚙︎) → Matter Bridge → Configure.
-
-Then scan the QR Code from your Matter controller's app, and finally choose the devices you'd like to bridge.
+To connect another controller, open Pairing and select Start pairing. All paired controllers receive the same selection.
 
 CONTRIBUTING
-Please feel free to contribute by adding more device types on GitHub.
+Contributions are welcome on GitHub.
 
 CREDITS
-Many thanks to the amazing people that developed the Matter.js project.
+Thanks to the developers of Matter.js.

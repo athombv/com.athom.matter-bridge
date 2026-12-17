@@ -18,7 +18,8 @@ npm run test:mappings:report
 npm run test:mappings:mutations
 ```
 
-The report command runs the tests and writes `tests/mappings/artifacts/report.md`, including actual
+The report command runs every `tests/mapping-*.test.mjs` suite, including storage migration
+and group privacy. It writes `tests/mappings/artifacts/report.md`, including actual
 PASS/FAIL/SKIP/TODO/NOT RUN results and the capability inventory. Every required phase and variant
 must actually execute successfully; skipped or missing results fail acceptance. Generated artifacts are ignored by Git.
 `npm test` also includes pairing, migration, settings, and Homey API tests.
@@ -137,7 +138,7 @@ conversion because Homey has no lamp gamut metadata; it does not claim physical 
 Electrical measurements support both AC and DC representation and retain Unknown power mode rather
 than guessing the source supply type.
 
-`mapping-matter18.test.mjs` explicitly validates every fixture with `DeviceTypeConformanceService`.
+`mapping-matter18.test.mjs` validates every manifest variant with `DeviceTypeConformanceService`.
 The sole accepted mapping violation is SmokeCoAlarm's required Power Source component when the
 alarm has no verified supply metadata. `alarm_smoke` alone cannot establish battery or wired power;
 we preserve its existing endpoint and working alarm reporting rather than inventing power data or
@@ -182,11 +183,12 @@ unchanged. This covers rejection of the whole operation, not partial success whe
 Homey capability writes succeeds before another fails. Transition timing and those partial failures
 remain follow-up work.
 
-`mapping-upgrade.test.mjs` exercises all variants twice: across a current-version restart, and from
-synthetic storage written by the actual previous release. It persists changes before stopping,
-changes source values while offline, and reconnects using retained controller credentials. See
-`../fixtures/README.md` for provenance and the controller-cache limitation. The bridge refreshes
-source values after endpoint restoration using the same callbacks as subsequent subscriptions.
+`mapping-upgrade.test.mjs` checks every manifest variant across a current-version restart.
+It changes source values while the bridge is offline and reconnects with retained controller
+credentials. A separate test loads [Matter Bridge 0.9.0 storage](../fixtures/README.md#matter-bridge-090-mapping-storage).
+It checks historical endpoint numbers for the 38 saved variants. Later additions initialize
+alongside them and have no old identities to compare. The [SHS upgrade test](../../docs/integration-testing.md#upgrade-and-home-assistant-checks)
+installs the app over a different baseline, 0.9.2.
 
 Color readings are refreshed before cluster initialization validates restored attributes. Legacy
 temperature values can fall outside the current physical limits and otherwise prevent the complete
@@ -194,15 +196,14 @@ light endpoint from starting. The upgrade suite injects below-range, above-range
 saved values into synthetic paired storage, then checks retained endpoint numbers, current readings,
 updates and working controls. Pairing state alone is not evidence that every endpoint initialized.
 
-The optional mutation command creates disposable source copies, seeds specific defects, and
-requires a structured failing test result with the expected assertion evidence (or the exact failing
-command-contract test). A title printed by a passing test is never evidence. Syntax errors, timeouts, and unrelated
-failures do not count as detection. Cases cover an unclassified attribute, a removed command contract,
+The mutation command seeds defects in disposable source copies. Each detection requires
+a test failure with the expected message. When a mutation names a test, that same failure
+must also match the test name. A matching title alone, a timeout or a syntax error cannot
+establish detection. Cases cover an unclassified attribute, a removed command contract,
 power scaling, lock polarity, fractional setpoints, a missing subscription callback, stale restored
 state, inactive XY reports overwriting saturation, contradictory color modes, unknown booleans
 presented as known, inverted water alarms, and energy/battery/fan scaling. Logs and `mutations.json`
-stay in ignored artifacts. Run the unmodified public suite first. A passing baseline ensures the
-seeded defects explain the failures.
+stay in ignored artifacts. Run the unmodified public suite first to identify pre-existing failures.
 
 ### Controller command reliability
 
@@ -235,7 +236,7 @@ to the tester. Passing synthetic tests cannot establish a physical platform's ca
 
 Water alarms now use Water Leak Detector (0x0043) and Boolean State (0x0045): true means wet,
 false means dry. Contracts cover single sensors and combined water/temperature devices. The
-previous-release storage fixture stays unchanged; the new water endpoints initialize alongside
+0.9.0 storage fixture stays unchanged. New water endpoints initialize alongside
 retained identities for existing mappings.
 
 The selection screen explains unsupported and partially supported devices using source capability
@@ -247,15 +248,24 @@ Incomplete hue/saturation metadata retains basic light control and is shown as u
 capabilities; the bridge does not advertise an unusable Color Control cluster.
 
 Matter occupancy, Boolean State, OnOff and smoke alarm fields cannot encode an unknown boolean.
-For these mapped capabilities, null/non-boolean source readings retain the last attribute value and
+For these mapped capabilities, null or non-boolean readings normally retain the last attribute value and
 set the bridged parent's Reachable attribute to false. This applies to the **whole bridged device**,
 including other sensors on a mixed device. A known reading restores reachability only when Homey
 also reports the device ready and available. Nullable numeric readings retain their existing null
 representation. Initialization starts unreachable and refreshes source values before becoming
-reachable. These guarantees are checked by `mapping-availability.test.mjs`, including restart.
+reachable. Two exceptions apply when Homey reports the device ready and available.
 
-`mapping-discovery.test.mjs` adds 50 synthetic devices to an already commissioned bridge and checks
-complete descriptors, preserved existing identities and working subscriptions. It does not execute
+- A built-in light group or virtual socket can be controlled before Homey reports its
+  first `onoff` value.
+- An unknown `alarm_battery` reading does not block a device with another mapped
+  non-battery capability. For a battery-only device, an unknown battery alarm
+  still prevents reachability.
+
+See [availability tests](../mapping-availability.test.mjs) for startup and restart coverage.
+
+`mapping-discovery.test.mjs` adds 25 sockets and 25 mixed water and temperature sensors
+to a commissioned bridge. It checks endpoint structure, reachability, the original socket's
+identity, and power and water reports. It does not execute
 Home Assistant's WebSocket client. See [controller observations](CONTROLLER-ISSUES.md) for the
 separate event-ordering issue and the remaining physical-controller checks.
 
@@ -310,8 +320,11 @@ duration conversion.
 installed with the pinned backend, including source paths and reference revision. Coverage validation
 permits bases from this catalog and the verified Homey OS extensions recorded separately in
 `tests/fixtures/homey-os-capabilities.json`. Eligibility does not imply that a mapping exists;
-declared support still requires behavioral contracts. Custom app fields, including generic
-`number.*`, `boolean.*`, and vendor-specific bases, are excluded.
+declared support still requires behavioral contracts. Generic `number.*`, `boolean.*` and
+vendor-specific fields are excluded from this catalog. The [Tuya Local AC adapter](../../lib/mappings/CapabilityGroups.mjs)
+uses a driver-specific `ac_mode` only when there is no standard thermostat mode, the
+readable and writable mode supports cooling, and power is writable. It has
+[separate protocol tests](../mapping-air-conditioner.test.mjs) outside the manifest.
 
 PM1 uses the numeric PM1 Concentration Measurement cluster in µg/m³. Voltage and current use
 Electrical Power Measurement in mV and mA. Wrong units, nonnumeric metadata and write-only metadata

@@ -18,6 +18,7 @@ const mutations = [
     from: '...activeXy(),',
     to: '...sourceXy(),',
     testName: 'saturation reports preserve hue without publishing inactive XY coordinates',
+    evidence: 'Saturation changed inactive X',
   },
   {
     id: 'movement-does-not-write-homey',
@@ -56,10 +57,12 @@ const mutations = [
   {
     id: 'lost-channel-command-routing',
     mapping: 'sub-light-extended-color',
+    suite: 'mapping-channels.test.mjs',
     file: 'lib/mappings/CapabilityGroups.mjs',
     from: 'source.setCapabilityValue({ ...write, capabilityId })',
     to: 'source.setCapabilityValue(write)',
-    testName: 'controller commands report their complete outcomes',
+    testName: 'a secondary channel write preserves its Homey capability suffix',
+    evidence: 'Dim write lost its channel suffix',
   },
   {
     id: 'unrealistic-color-temperature-range',
@@ -253,7 +256,7 @@ for (const mutation of mutations) {
     });
     const detected = TestEvidence.detectsMutation(result, mutation, failures);
     await writeFile(join(artifacts, `mutation-${mutation.id}.log`), result.output);
-    results.push({ id: mutation.id, detected, evidence: mutation.evidence ?? mutation.testName });
+    results.push({ id: mutation.id, detected, evidence: mutation.evidence });
     console.log(`${detected ? 'DETECTED' : 'NOT DETECTED'} ${mutation.id}`);
   } finally {
     await rm(directory, { recursive: true, force: true });

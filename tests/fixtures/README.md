@@ -18,13 +18,15 @@ using their original peer addresses with the current controller API. This tests
 server storage compatibility and authenticated control with existing credentials;
 it does not claim to test upgrading a controller application's endpoint cache.
 
-## Previous bridge release mapping storage
+## Matter Bridge 0.9.0 mapping storage
 
 `mapping-upgrade.json` contains synthetic bridge and controller storage written by bridge revision
 `d340d3eb932feb81b0d03423cc4383ffdbdbeaf2` with Matter.js 0.17.9. The local maintenance script
 `node tests/mappings/generate-upgrade-fixture.mjs` reads that revision's actual server implementation
 from Git, runs it with the synthetic mapping devices, commissions a disposable controller, and
-persists source updates before shutdown. Public CI reads the saved fixture and needs no Git history.
+persists source updates before shutdown. The saved fixture contains 38 variants.
+Use the generator and manifest from `0b78f7e` to reproduce that set. The mapping
+tests read the saved fixture without needing Git history.
 Both this generator and `generate-fan-upgrade-fixture.mjs` require Matter.js 0.17.9 and refuse
 to run against the current SDK before writing any artifacts. Run them in a disposable checkout
 with that dependency version; never regenerate historical storage using the upgraded dependency.
