@@ -2,6 +2,6 @@
   "name": "bridge-test-matter-server",
   "private": true,
   "dependencies": {
-    "matter-server": "1.4.0"
+    "matter-server": "1.6.2"
   }
 }
