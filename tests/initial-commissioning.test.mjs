@@ -3,9 +3,10 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
-import { Environment, Logger } from '@matter/main';
-import { ManualPairingCodeCodec, QrPairingCodeCodec } from '@matter/main/types';
+import { ControllerBehavior, Environment, Logger, ServerNode } from '@matter/main';
+import { ManualPairingCodeCodec, QrCode, QrPairingCodeCodec } from '@matter/main/types';
 import { MatterBridgeServer } from '../lib/MatterBridgeServer.mjs';
+import { displayStandalonePairingCodes } from '../lib/StandalonePairing.mjs';
 
 Logger.level = 'error';
 const directory = await mkdtemp(join(tmpdir(), 'matter-initial-pairing-'));
@@ -14,8 +15,8 @@ after(async () => {
   await rm(directory, { recursive: true, force: true });
 });
 
-async function readPairing(uniqueId, options = {}) {
-  const bridge = new MatterBridgeServer({
+function createBridge(uniqueId, options = {}) {
+  return new MatterBridgeServer({
     api: {
       drivers: { connect: async () => {}, getDrivers: async () => {} },
       devices: { connect: async () => {}, getDevices: async () => { return {}; }, on() {}, off() {} },
@@ -26,7 +27,10 @@ async function readPairing(uniqueId, options = {}) {
     storageServiceLocation: directory, port: 0,
     ...options,
   });
+}
 
+async function readPairing(uniqueId, options = {}) {
+  const bridge = createBridge(uniqueId, options);
   try {
     await bridge.start();
     const state = await bridge.getState();
@@ -61,4 +65,51 @@ test('a shared passcode restored from Matter storage is replaced once', async ()
 test('custom commissioning settings are preserved', async () => {
   const options = { passcode: 34567812, discriminator: 2011 };
   assert.deepEqual(await readPairing('custom', options), options);
+});
+
+test('only an interactive terminal displays the new codes after the last controller is removed', { timeout: 30000 }, async (t) => {
+  const bridge = createBridge('standalone');
+  t.after(async () => { await bridge.stop(); });
+  await bridge.start();
+  const node = bridge.serverNode;
+  const output = [];
+  const redirected = [];
+  const terminal = { isTTY: true, write: (text) => { output.push(text); } };
+  displayStandalonePairingCodes(node, { isTTY: false, write: (text) => { redirected.push(text); } });
+  displayStandalonePairingCodes(node, terminal);
+
+  const initial = await bridge.getState();
+  assert.equal(output.length, 1);
+  assert.ok(output[0].includes(initial.manualPairingCode));
+  assert.ok(output[0].includes(QrCode.get(initial.qrPairingCode)));
+
+  const controller = await ServerNode.create(ServerNode.RootEndpoint.with(ControllerBehavior), {
+    id: 'terminal-controller', network: { port: 0 },
+  });
+  t.after(async () => { await controller.close(); });
+  const [code] = QrPairingCodeCodec.decode(initial.qrPairingCode);
+  const peer = await controller.peers.commission({
+    passcode: code.passcode, longDiscriminator: code.discriminator,
+    timeout: 10000, onAttestationFailure: true,
+  });
+  await peer.start();
+  assert.equal(node.lifecycle.isCommissioned, true);
+
+  const pairedOutput = [];
+  displayStandalonePairingCodes(node, { isTTY: true, write: (text) => { pairedOutput.push(text); } });
+  assert.equal(pairedOutput.length, 0);
+
+  const online = new Promise((resolve) => {
+    node.lifecycle.online.once(() => { resolve(); });
+  });
+  await peer.decommission();
+  await online;
+
+  const replacement = await bridge.getState();
+  assert.notEqual(replacement.manualPairingCode, initial.manualPairingCode);
+  assert.equal(output.length, 2);
+  assert.ok(output[1].includes(replacement.manualPairingCode));
+  assert.ok(output[1].includes(QrCode.get(replacement.qrPairingCode)));
+  assert.deepEqual(pairedOutput, [output[1]]);
+  assert.equal(redirected.length, 0);
 });

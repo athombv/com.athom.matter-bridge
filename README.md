@@ -116,6 +116,7 @@ $ npm run standalone
 This will run a separate server, but you don't need to upload it to Homey Pro every time, which saves a lot of precious development time. It automatically reloads on file changes.
 
 Scan the QR code in the interactive terminal with your first Matter platform.
+When you remove the last controller, the terminal shows the new pairing codes automatically.
 Standalone mode stores its setup code in `.matter/` and omits codes from redirected output.
 
 > See .envrc.sample for the required environment variables.

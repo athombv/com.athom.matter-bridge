@@ -2,9 +2,9 @@ import readline from 'node:readline';
 
 import { HomeyAPI } from 'homey-api';
 import { checkbox } from '@inquirer/prompts';
-import { QrCode } from '@matter/main/types';
 
 import { MatterBridgeServer } from './lib/MatterBridgeServer.mjs';
+import { displayStandalonePairingCodes } from './lib/StandalonePairing.mjs';
 
 console.log('----------------------------------------------');
 console.log('Starting Matter Bridge in standalone mode...');
@@ -35,14 +35,7 @@ const server = new MatterBridgeServer({
   enabledDeviceIds: new Set(process.env.HOMEY_DEVICE_IDS?.split(',').map(id => id.trim()).filter(id => id) || []),
 });
 await server.start();
-
-if (process.stdout.isTTY) {
-  const { qrPairingCode, manualPairingCode } = await server.getState();
-  if (qrPairingCode) {
-    console.log(QrCode.get(qrPairingCode));
-    console.log('Manual pairing code:', manualPairingCode);
-  }
-}
+displayStandalonePairingCodes(server.serverNode);
 
 // Graceful Shutdown
 process.once('SIGINT', () => {
