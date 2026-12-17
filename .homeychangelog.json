@@ -97,5 +97,8 @@
   },
   "0.10.4": {
     "en": "You can now share a Homey light group as one light. New virtual sockets work before you first switch them on. Each bridge now has its own setup code. If you haven’t paired yet, use the code shown in settings. Existing pairings are kept."
+  },
+  "0.10.5": {
+    "en": "In Auto mode, Tuya Local air conditioners with a single target temperature now show two linked controls in Matter. Moving either end of the range adjusts the target temperature in Homey."
   }
 }

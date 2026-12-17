@@ -153,7 +153,7 @@ async function buildApp(state, ref, filename) {
 }
 
 async function build(state, ref) {
-  // The live 0.9.2 release predates the mapping changes and has no Git tag.
+  // Pin the 0.9.2 baseline by commit so every run tests the same upgrade.
   if (state.scenario === 'upgrade') {
     state.baseline = await buildApp(state, '23c30d576d70c06e6e0b1046565eb673b4d38cf6', 'baseline.tar.gz');
   }
