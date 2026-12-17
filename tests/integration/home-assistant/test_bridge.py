@@ -260,6 +260,17 @@ async def exercise(hass, client, node_id, cases, exchange):
     await until(lambda: len(entities(hass, cases)) == len(cases))
     rows = entities(hass, cases)
     initial = states(hass, rows)
+
+    # Trigger and clear the leak while the battery alarm is unknown.
+    key = "water-with-battery-alarm"
+    [leak] = [eid for eid in rows[key] if initial[key][eid]["class"] == "moisture"]
+    assert initial[key][leak]["state"] == "off"
+    for wet, expected in [(True, "on"), (False, "off")]:
+        assert not await exchange({"updates": {key: {"alarm_water": wet}}})
+        await until(lambda expected=expected: hass.states.get(leak).state == expected)
+        snapshot = await exchange({"snapshot": True})
+        assert snapshot[key]["alarm_battery"] is None
+
     snapshots = {}
     # Switch power separately so turning off a device cannot mask another state change.
     for phase in ("update", "power"):
@@ -312,7 +323,9 @@ async def commission(hass, exchange):
     assert not client.get_nodes()
     start = await exchange({"start": True})
     cases = start["cases"]
-    assert len(cases) >= 82
+    assert len(cases) >= 83
+    # Match the BADRING capability values reported in #20 at discovery.
+    assert not await exchange({"updates": {"water-with-battery-alarm": {"alarm_battery": None}}})
     print("Commissioning", len(cases), "fixtures on SHS", start["version"])
     data = await asyncio.wait_for(
         client.commission_with_code(start["code"], network_only=True), 200

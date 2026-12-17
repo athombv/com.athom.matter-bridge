@@ -4,6 +4,8 @@ import { OnOff } from '@matter/main/clusters/on-off';
 import { LevelControl } from '@matter/main/clusters/level-control';
 import { ElectricalPowerMeasurement } from '@matter/main/clusters/electrical-power-measurement';
 import { Thermostat } from '@matter/main/clusters/thermostat';
+import { APP_ID } from '../../scripts/integration/config.mjs';
+import { loadInitialState } from '../../settings/startup.mjs';
 import { createBridge } from './support/bridge.mjs';
 import { eventually } from './support/eventually.mjs';
 
@@ -11,6 +13,7 @@ test('restart restores current Homey state without re-pairing or sending device 
   const { homey, matter, light, byType, devices } = await createBridge(t, {
     types: ['light', 'socket-power', 'thermostat'],
   });
+  const api = await homey.realtime();
   const socket = byType['socket-power'];
   const thermostat = byType.thermostat;
   const onOff = await matter.path(light, OnOff.Cluster, 'onOff');
@@ -43,7 +46,12 @@ test('restart restores current Homey state without re-pairing or sending device 
       }
     } finally {
       // Keep cleanup possible even when a backend assertion fails while stopped.
-      await homey.startBridge();
+      await homey.request(`/manager/apps/app/${APP_ID}/enable`, { method: 'PUT' });
+      const state = await loadInitialState(() => {
+        return api.call({ method: 'GET', path: `/api/app/${APP_ID}/state` });
+      });
+      assert.equal(state.commissioned, true);
+      assert.ok(state.pairing);
       await matter.reconnect();
     }
 

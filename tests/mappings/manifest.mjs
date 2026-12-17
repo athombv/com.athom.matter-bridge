@@ -868,6 +868,15 @@ mappings.push(structuredClone({
   ],
 }));
 
+// The IKEA BADRING has a battery alarm without a battery percentage.
+const badring = structuredClone(mappings.find((item) => { return item.id === 'alarm_water'; }));
+const batteryAlarm = structuredClone(mappings.find((item) => { return item.id === 'alarm_battery'; }));
+badring.id = 'water-with-battery-alarm';
+badring.capabilities.alarm_battery = batteryAlarm.capabilities.alarm_battery;
+badring.endpoints.push(...batteryAlarm.endpoints);
+badring.attributes.push(...batteryAlarm.attributes);
+mappings.push(badring);
+
 // Cluster IDs are the independent discovery contract for the pinned Matter model.
 const clusterIds = {
   FanControl: 514,

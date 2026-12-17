@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { Read } from '@matter/main/protocol';
 import { BridgeHarness } from './mappings/BridgeHarness.mjs';
 import { eventually } from './mappings/eventually.mjs';
 
@@ -134,5 +135,72 @@ test('incomplete light color capabilities retain basic control without advertisi
   await harness.invoke(endpoint, 'OnOff', 'on');
   await harness.expectReport(endpoint, 'OnOff', 'onOff', true);
   assert.deepEqual(device.writes, [{ capabilityId: 'onoff', value: true }]);
+  assert.deepEqual(harness.errors, []);
+});
+
+test('water and contact sensors stay reachable without a battery alarm reading', { timeout: 30000 }, async (t) => {
+  const fixtures = [
+    { id: 'badring', class: 'sensor', capabilities: {
+      alarm_water: { value: false }, alarm_battery: { value: null },
+    } },
+    { id: 'contact', class: 'sensor', capabilities: {
+      alarm_contact: { value: false }, alarm_battery: { value: null },
+    } },
+    { id: 'namron', class: 'sensor', capabilities: {
+      alarm_water: { value: false }, alarm_battery: { value: false }, measure_battery: { value: 100 },
+    } },
+  ];
+  const harness = await BridgeHarness.create(fixtures);
+  t.after(async () => { await harness.close(); });
+
+  for (const { id } of fixtures) {
+    const device = harness.devices[id];
+    const parent = harness.bridge.deviceEndpoints[id].number;
+    const capability = id === 'contact' ? 'alarm_contact' : 'alarm_water';
+    const sensor = harness.endpoint(id, capability);
+    const battery = harness.endpoint(id, 'battery');
+
+    assert.equal(await harness.read(parent, 'BridgedDeviceBasicInformation', 'reachable'), true, id);
+    assert.equal(await harness.read(sensor, 'BooleanState', 'stateValue'), id === 'contact');
+    device.emit(capability, true);
+    await harness.expectReport(sensor, 'BooleanState', 'stateValue', id !== 'contact');
+
+    device.emit('alarm_battery', true);
+    await harness.expectReport(battery, 'PowerSource', 'batReplacementNeeded', true);
+    device.emit('alarm_battery', null);
+    device.emit(capability, false);
+    await harness.expectReport(sensor, 'BooleanState', 'stateValue', id === 'contact');
+    assert.equal(await harness.read(parent, 'BridgedDeviceBasicInformation', 'reachable'), true);
+    assert.equal(await harness.read(battery, 'PowerSource', 'batReplacementNeeded'), true);
+
+    // Verify the controller can read both StateChange events as well as the final attribute.
+    const events = [];
+    const path = { endpointId: sensor, clusterId: BridgeHarness.cluster('BooleanState').id, eventId: 0 };
+    for await (const chunk of harness.readInteraction.read(Read({ events: [path] }))) {
+      for await (const report of chunk) {
+        assert.equal(report.kind, 'event-value');
+        events.push(report.value.stateValue);
+      }
+    }
+    assert.deepEqual(events.slice(-2), [id !== 'contact', id === 'contact']);
+
+    device.emit(capability, null);
+    await harness.expectReport(parent, 'BridgedDeviceBasicInformation', 'reachable', false);
+    device.emit(capability, true);
+    await harness.expectReport(parent, 'BridgedDeviceBasicInformation', 'reachable', true);
+    await harness.expectReport(sensor, 'BooleanState', 'stateValue', id !== 'contact');
+  }
+
+  await harness.restart();
+  for (const { id } of fixtures) {
+    const parent = harness.bridge.deviceEndpoints[id].number;
+    assert.equal(await harness.read(parent, 'BridgedDeviceBasicInformation', 'reachable'), true);
+    const battery = harness.endpoint(id, 'battery');
+    assert.equal(await harness.read(battery, 'PowerSource', 'batReplacementNeeded'), true);
+    assert.equal(await harness.read(battery, 'PowerSource', 'batChargeLevel'), 1);
+    harness.devices[id].emit('alarm_battery', false);
+    await harness.expectReport(battery, 'PowerSource', 'batReplacementNeeded', false);
+    await harness.expectReport(battery, 'PowerSource', 'batChargeLevel', 0);
+  }
   assert.deepEqual(harness.errors, []);
 });

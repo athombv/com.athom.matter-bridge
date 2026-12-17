@@ -182,7 +182,8 @@
 </head>
 
 <body class="matter-settings">
-  <div id="content" class="settings-page">
+  <p id="startup" role="status">Starting Matter Bridge…</p>
+  <div id="content" class="settings-page" hidden>
     <div class="settings-tabs" role="tablist" aria-label="Matter Bridge settings" hidden>
       <button id="devices-tab" class="settings-tab hy-nostyle" type="button" role="tab"
         aria-controls="devices-panel" aria-selected="false" tabindex="-1" disabled>Devices</button>
@@ -254,11 +255,17 @@
       const $devicesContent = document.getElementById('devices-content');
       const $selectedCount = document.getElementById('selected-count');
       const $templateDevice = document.getElementById('template-device');
+      const $startup = document.getElementById('startup');
+
+      Homey.ready();
 
       try {
+        const { loadInitialState } = await import('./startup.mjs');
         const { PairingPanel } = await import('./pairing.mjs');
         const { SettingsTabs } = await import('./tabs.mjs');
-        const state = await Homey.api('GET', '/state');
+        const state = await loadInitialState(() => {
+          return Homey.api('GET', '/state');
+        });
         const tabs = new SettingsTabs($content);
         tabs.initialize(state);
         const $pairing = document.getElementById('pairing-content');
@@ -283,8 +290,10 @@
           devicesPanel.render(devices);
         }
 
-        Homey.ready();
+        $startup.hidden = true;
+        $content.hidden = false;
       } catch (err) {
+        $startup.textContent = 'Could not load Matter Bridge settings.';
         console.error(err);
         Homey.error(err);
       }

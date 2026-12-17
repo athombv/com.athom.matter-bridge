@@ -164,8 +164,8 @@ npm run test:integration -- --scenario mappings
 - `color-temperature` guards the fallback range, source reports and controller commands for white and combined-color lights.
 - `fahrenheit` sets the disposable server country to the US and checks thermostat limits, temperature reports and controller writes. Homey OS exposes whole degrees Fahrenheit through its API. The fixture driver uses Celsius and must receive the original half-degree setpoint.
 - `power` verifies initial power conversion and a newly paired socket with an unknown reading, including live reports and an on/off command over the existing controller connection.
-- `mappings` creates one SDK fixture for each of the 82 mapping variants, imports them back into Homey, and checks every source capability and writable control.
-- `home-assistant` checks all mapping variants in stock Home Assistant, including Open, Close, Stop and the position slider on a curtain with both movement and position controls.
+- `mappings` creates one SDK fixture for each of the 83 mapping variants, imports them back into Homey, and checks every source capability and writable control.
+- `home-assistant` checks all mapping variants in stock Home Assistant, including wet and dry reports with an unknown battery alarm, plus Open, Close, Stop and the position slider on a curtain with both movement and position controls.
 - `roundtrip` pairs the bridge into SHS itself, imports all 28 fixture devices plus the root bridge device, and exercises 28 source-report contracts and 17 command paths through Homey's native Matter importer. It also checks driver rejection/recovery, exclusion of imported devices from the sharing list, and control/report recovery with unchanged imported device IDs after an app restart.
 
 This is representative mapping coverage, not every combination or command. Every thermostat mode, all reverse command paths, restart restoration for the remaining device classes, and Matter reachability for unavailable devices still need dedicated scenarios. Fixture availability is currently asserted in Homey; do not infer bridge reachability coverage from it.

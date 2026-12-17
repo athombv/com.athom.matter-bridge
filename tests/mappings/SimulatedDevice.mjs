@@ -4,6 +4,7 @@ export class SimulatedDevice {
   constructor(fixture) {
     this.id = fixture.id;
     this.name = fixture.name ?? fixture.id;
+    this.driverId = fixture.driverId;
     this.driver = fixture.driver ?? { name: 'Synthetic mapping fixture', ownerName: 'Test' };
     this.class = fixture.class;
     this.virtualClass = fixture.virtualClass;
