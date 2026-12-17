@@ -145,6 +145,19 @@ removing a paired device. This exception is asserted by exact requirement/kind a
 not by disabling validation. Upstream root-assertion diagnostics are excluded as documented by
 matter.js. Passing these checks is not Matter certification or physical controller validation.
 
+## Names, group commands and persistent storage
+
+`mapping-names.test.mjs` checks the 32-byte limit on labels and driver metadata across
+renames and restarts, including emoji and combining characters. The ellipsis takes three bytes.
+
+`mapping-group-privacy.test.mjs` exercises the bridge's UDP receiver before and after restart.
+It checks that only group members receive commands and that an invalid message is rejected.
+The test uses local IPv4 delivery. LAN multicast and physical controllers need separate checks.
+
+`mapping-storage-migration.test.mjs` loads [0.18.0 storage](../fixtures/README.md) before
+reconnecting, checks that the original peer records and subscription survive migration,
+and verifies that the paired controller can still operate the socket.
+
 ## Independent protocol audit
 
 `matter-surface.json` explicitly classifies attributes and accepted commands actually advertised by

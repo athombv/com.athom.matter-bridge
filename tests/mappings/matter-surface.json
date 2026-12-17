@@ -606,6 +606,11 @@
           "systemMode",
           "tested",
           "Mapping contract covers initial values and source subscription updates."
+        ],
+        "30": [
+          "thermostatRunningMode",
+          "delegated",
+          "Optional SDK-managed mode. SurfaceAudit checks the value against supported modes when advertised."
         ]
       },
       "commands": {

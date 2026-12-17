@@ -51,6 +51,8 @@ startup. Conformance is checked explicitly; smoke alarms without verified power-
 retain their existing mapping and the documented Power Source composition warning.
 Regression checks keep lock and on/off reports tied to Homey confirmation and verify that manual
 off actions and rejected timed commands cannot leave an unexpected switch-off scheduled.
+The bridge fits names into 32 UTF-8 bytes without splitting code points. Tests also cover
+migration of 0.18.0 subscriptions and session records, and group commands with message privacy.
 Run `npm run test:mappings` for these tests, or `npm run test:mappings:report` to generate
 a coverage report. The optional Node 24 backend comparison and its pinned Homey OS reference
 are documented in [the mapping test guide](tests/mappings/README.md).
