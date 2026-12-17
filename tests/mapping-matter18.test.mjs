@@ -68,6 +68,11 @@ test('XY color commands preserve existing light identity and control the source'
     return write.capabilityId === 'light_hue' && write.opts.duration === 500;
   }));
   await harness.expectReport(endpoint, 'ColorControl', 'colorMode', 1);
+  // Homey reports hue and saturation separately. Wait for both to reach Matter
+  // before taking the baseline for the rejected command below.
+  await harness.expectReport(endpoint, 'ColorControl', 'currentHue', 0);
+  await harness.expectReport(endpoint, 'ColorControl', 'currentSaturation', 254);
+  assert.equal(await harness.read(endpoint, 'ColorControl', 'currentX'), 45915);
 
   for (const [command, fields] of [
     ['moveToColor', { colorX: 9830, colorY: 3932, transitionTime: 0 }],
