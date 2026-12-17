@@ -100,5 +100,8 @@
   },
   "0.10.5": {
     "en": "In Auto mode, Tuya Local air conditioners with a single target temperature now show two linked controls in Matter. Moving either end of the range adjusts the target temperature in Homey."
+  },
+  "0.10.6": {
+    "en": "You can now share a Homey light group as one light. We've added support for fan speed, water leak sensors, battery levels and more energy readings. The Devices tab shows which features you can share with Matter.\n\nWe've improved dimming and colors, added Cool and Auto for supported Tuya Local air conditioners, and fixed issues with Fahrenheit, curtains and device updates after restarting the bridge.\n\nEach new bridge has its own setup code. Your pairings and shared devices stay in place."
   }
 }

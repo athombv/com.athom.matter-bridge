@@ -1,6 +1,6 @@
 {
   "id": "com.athom.matter-bridge",
-  "version": "0.10.5",
+  "version": "0.10.6",
   "compatibility": ">=12.9.0",
   "sdk": 3,
   "platforms": [
@@ -28,10 +28,9 @@
     "xlarge": "/assets/images/xlarge.png"
   },
   "author": {
-    "name": "Emile Nijssen",
-    "email": "emile@athom.nl"
+    "name": "Athom B.V."
   },
-  "support": "mailto:apps@athom.nl",
+  "support": "https://homey.app/support/",
   "homeyCommunityTopicId": 163644,
   "source": "https://github.com/athombv/com.athom.matter-bridge",
   "api": {
