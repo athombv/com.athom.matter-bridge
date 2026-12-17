@@ -117,7 +117,7 @@ A second test starts with a fresh, unpaired 0.9.2 installation. It upgrades with
 
 The Home Assistant scenario packages every mapping in the [manifest](../tests/mappings/manifest.mjs) as a driver-backed fixture. It runs stock Home Assistant Core 2026.9.2 with Matter Server 1.6.2 inside the temporary SHS network. Docker provides Python and the Home Assistant dependencies. The runner installs the separate Matter Server lockfile in the run directory. No household installation, credentials or LAN pairing are needed.
 
-The scenario also adds a light group and virtual socket after commissioning.
+The scenario also adds a light group, a virtual socket and a robot vacuum after commissioning.
 Driver-specific cases outside the manifest, such as Tuya Local's `ac_mode` adapter, have
 [separate Matter.js tests](../tests/mapping-air-conditioner.test.mjs).
 
@@ -177,12 +177,12 @@ npm run test:integration -- --scenario mappings
 - `devices` commissions all 28 profiles, checks 25 representative live reports against Matter reads and push subscriptions, and verifies a controller command reaching the SDK driver, including rejection and unchanged state after rejection.
 - `smoke` retains the small light/socket lifecycle check.
 - `reshare` guards the sharing lifecycle in normal CI, including the regression fixed by #40.
-- `restart` guards current device state and labels after a Homey-managed app restart while preserving pairing and endpoint identity.
+- `restart` guards current device state and labels after a Homey-managed app restart while preserving pairing and endpoint identity. The second restart checks that a vacuum shared in native mode retains that choice and reports cleaning on the same endpoint.
 - `color-temperature` guards the fallback range, source reports and controller commands for white and combined-color lights.
 - `fahrenheit` sets the disposable server country to the US and checks thermostat limits, temperature reports and controller writes. Homey OS exposes whole degrees Fahrenheit through its API. The fixture driver uses Celsius and must receive the original half-degree setpoint.
 - `power` verifies initial power conversion and a newly paired socket with an unknown reading, including live reports and an on/off command over the existing controller connection.
 - `mappings` creates one SDK fixture for each of the 83 mapping variants, imports them back into Homey, and checks every source capability and writable control.
-- `home-assistant` checks all mapping variants in stock Home Assistant, including wet and dry reports with an unknown battery alarm, plus Open, Close, Stop and the position slider on a curtain with both movement and position controls. It also exercises a native Homey virtual socket and a built-in group of four different dimmable lights.
+- `home-assistant` checks all mapping variants in stock Home Assistant, including wet and dry reports with an unknown battery alarm, plus Open, Close, Stop and the position slider on a curtain with both movement and position controls. It also exercises a native Homey virtual socket and a built-in group of four different dimmable lights. A synthetic vacuum starts with socket controls available. The test selects native sharing, checks discovery as a vacuum, verifies the driver commands for start, stop and return to base, and checks a spot-cleaning report.
 - `roundtrip` pairs the bridge into SHS itself, imports all 28 fixture devices plus the root bridge device, and exercises 28 source-report contracts and 17 command paths through Homey's native Matter importer. It also checks driver rejection/recovery, exclusion of imported devices from the sharing list, and control/report recovery with unchanged imported device IDs after an app restart.
 
 This is representative mapping coverage, not every combination or command. Every thermostat mode, all reverse command paths, restart restoration for the remaining device classes, and Matter reachability for unavailable devices still need dedicated scenarios. Fixture availability is currently asserted in Homey; do not infer bridge reachability coverage from it.

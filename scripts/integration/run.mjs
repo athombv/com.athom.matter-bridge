@@ -1,4 +1,6 @@
 import { mappingProfiles } from './mapping-profiles.mjs';
+import { vacuumProfile } from '../../tests/integration/support/vacuum.mjs';
+import standardProfiles from '../../tests/fixtures/homey-app/profiles.json' with { type: 'json' };
 import { spawn } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { createWriteStream } from 'node:fs';
@@ -162,7 +164,11 @@ async function build(state, ref) {
   const log = join(state.directory, 'build.log');
   const fixtureDirectory = join(state.directory, 'fixture-source');
   const allMappings = ['mappings', 'home-assistant'].includes(state.scenario);
-  await prepareFixtureApp(fixtureDirectory, allMappings ? mappingProfiles : undefined);
+  const profiles = { ...(allMappings ? mappingProfiles : standardProfiles) };
+  if (['home-assistant', 'restart'].includes(state.scenario)) {
+    profiles.vacuum = vacuumProfile;
+  }
+  await prepareFixtureApp(fixtureDirectory, profiles);
   await run('homey', ['app', 'build'], { cwd: fixtureDirectory, log, quiet: true });
   await run('tar', ['-czf', join(state.directory, 'fixtures.tar.gz'), '-C', join(fixtureDirectory, '.homeybuild'), '.'], { quiet: true });
   await rm(fixtureDirectory, { recursive: true });

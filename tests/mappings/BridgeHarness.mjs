@@ -1,3 +1,5 @@
+import { RvcRunMode } from '@matter/main/clusters/rvc-run-mode';
+import { RvcOperationalState } from '@matter/main/clusters/rvc-operational-state';
 import { inspect } from 'node:util';
 import { FanControl } from '@matter/main/clusters/fan-control';
 import { PowerSource } from '@matter/main/clusters/power-source';
@@ -48,6 +50,8 @@ Logger.level = 'fatal';
 export class BridgeHarness {
   static #clusters = {
     FanControl,
+    RvcRunMode,
+    RvcOperationalState,
     PowerSource,
     PowerTopology,
     ElectricalEnergyMeasurement,

@@ -261,6 +261,25 @@ async def single_entity(hass, case, domain):
     return entity
 
 
+async def check_vacuum(hass, exchange):
+    robot = await exchange({"createVacuum": True})
+    entity = await single_entity(hass, robot, "vacuum")
+    await until(lambda: hass.states.get(entity) and hass.states.get(entity).state == "docked")
+    assert not await exchange({"observe": ["vacuum"]})
+    for service, state, value in (
+        ("start", "cleaning", "cleaning"),
+        ("stop", "idle", "stopped"),
+        ("return_to_base", "docked", "docked"),
+    ):
+        await hass.services.async_call("vacuum", service, {"entity_id": entity}, blocking=True)
+        await until(lambda state=state: hass.states.get(entity).state == state)
+        assert await exchange({"observe": ["vacuum"]}) == {"vacuum": [["vacuumcleaner_state", value]]}
+    assert not await exchange({"updates": {"vacuum": {"vacuumcleaner_state": "spot_cleaning"}}})
+    await until(lambda: hass.states.get(entity).state == "cleaning")
+    assert not await exchange({"observe": ["vacuum"]})
+    print("Verified native vacuum discovery, start, stop, dock and spot cleaning reports")
+
+
 async def check_virtual_socket(hass, exchange):
     socket = await exchange({"createVirtualSocket": True})
     switch = await single_entity(hass, socket, "switch")
@@ -345,6 +364,7 @@ async def exercise(hass, client, node_id, cases, exchange):
     controls = await services(hass, cases, exchange)
     await check_light_group(hass, exchange)
     await check_virtual_socket(hass, exchange)
+    await check_vacuum(hass, exchange)
     assert get_matter(hass).matter_client is client, "Adding devices reloaded the Matter integration"
     required = {c["id"] for c in cases if c["commands"] or c["writes"]}
     tested = {name.split(".")[0] for name in controls}
@@ -361,7 +381,7 @@ async def exercise(hass, client, node_id, cases, exchange):
         "missingAtDiscovery": skipped,
         "attributes": sum(len(c["attributes"]) for c in cases),
         "controllerOperations": operations,
-        "additionalDevices": ["light-group", "virtual-socket"],
+        "additionalDevices": ["light-group", "virtual-socket", "vacuum"],
         "services": controls,
     }
 
