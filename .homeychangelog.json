@@ -91,5 +91,8 @@
   },
   "0.10.2": {
     "en": "Fixed temperature readings and thermostat settings on Homeys that use Fahrenheit. Curtains with both movement and position controls now use their native Open, Close and Stop commands. The Devices tab now sorts zones and devices by name and number."
+  },
+  "0.10.3": {
+    "en": "Water leak and contact sensors now stay reachable when their battery status is unknown. Tuya Local air conditioners now support Cool and Auto. Opening settings during a restart now waits for Matter Bridge to start."
   }
 }
