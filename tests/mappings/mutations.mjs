@@ -115,8 +115,8 @@ const mutations = [
   {
     id: 'fractional-setpoint-loss',
     mapping: 'thermostat-off-heat',
-    from: 'thermostat.occupiedHeatingSetpoint = Math.round(value * 100);',
-    to: 'thermostat.occupiedHeatingSetpoint = Math.round(value) * 100;',
+    from: 'thermostat.occupiedHeatingSetpoint = target;',
+    to: 'thermostat.occupiedHeatingSetpoint = Math.round(target / 100) * 100;',
     evidence: 'target_temperature initial',
   },
   {

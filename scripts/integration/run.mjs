@@ -186,7 +186,7 @@ async function start(state) {
   state.imageDigests = images[0].RepoDigests;
   console.log(`SHS image: ${state.imageReference} resolved to ${state.image}`);
 
-  createSeed(join(state.directory, 'seed'));
+  createSeed(join(state.directory, 'seed'), { country: state.scenario === 'fahrenheit' ? 'US' : 'NL' });
   await run('docker', ['volume', 'create', ...labels, state.volume], { quiet: true });
   await run('docker', ['run', '--rm', '--network', 'none',
     '--volume', `${join(state.directory, 'seed')}:/seed:ro`, '--volume', `${state.volume}:/data`,
@@ -262,7 +262,7 @@ async function main() {
     console.log('npm run shs -- availability <name> <true|false>');
     console.log('npm run shs -- reject <name> <capability> <true|false>');
     console.log('npm run shs -- commands <name>');
-    console.log('npm run test:integration -- [--scenario smoke|reshare|fixtures|devices|power|restart|color-temperature|roundtrip|mappings|upgrade|home-assistant] [--ref <git-ref>]');
+    console.log('npm run test:integration -- [--scenario smoke|reshare|fixtures|devices|power|restart|color-temperature|fahrenheit|roundtrip|mappings|upgrade|home-assistant] [--ref <git-ref>]');
     console.log('up also accepts --ref. Test runs are fresh and always cleaned up; up retains a separate lab.');
     return;
   }
@@ -310,7 +310,7 @@ async function main() {
     }
   }
 
-  if (!['smoke', 'reshare', 'fixtures', 'devices', 'power', 'restart', 'color-temperature', 'roundtrip', 'mappings', 'upgrade', 'home-assistant'].includes(scenario)) {
+  if (!['smoke', 'reshare', 'fixtures', 'devices', 'power', 'restart', 'color-temperature', 'fahrenheit', 'roundtrip', 'mappings', 'upgrade', 'home-assistant'].includes(scenario)) {
     throw new Error(`Unknown scenario: ${scenario}`);
   }
 

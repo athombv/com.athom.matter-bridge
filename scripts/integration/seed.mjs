@@ -5,7 +5,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { TEST_PASSWORD, TEST_USERNAME } from './config.mjs';
 
 /** Generate five synthetic bootstrap records from literals, without importing a database. */
-export function createSeed(directory) {
+export function createSeed(directory, { country = 'NL' } = {}) {
   const sqlite = join(directory, 'sqlite');
   mkdirSync(sqlite, { recursive: true });
   const database = new DatabaseSync(join(sqlite, 'db.sqlite'));
@@ -18,7 +18,7 @@ export function createSeed(directory) {
       homeyId: '000000000000000000000040',
       homeySerial: 'shs-00000000000000000000000000000040',
       homeyName: 'Matter Bridge Integration',
-      homeyTimezone: 'Etc/UTC', homeyLanguage: 'en', homeyCountry: 'NL',
+      homeyTimezone: 'Etc/UTC', homeyLanguage: 'en', homeyCountry: country,
       homeyVersion: '13.4.1', homeySetup: null,
     }],
     ['user', '00000000-0000-4000-8000-000000000001', {

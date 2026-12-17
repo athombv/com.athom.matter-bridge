@@ -119,7 +119,7 @@ Each run prints its directory under ignored `output/integration/`. It contains:
 - `image.log`: image pull output, including the registry digest.
 - `homey-shs.log`: complete timestamped SHS and app stdout/stderr, including startup.
 
-The `SHS Integration` GitHub workflow runs `smoke`, `fixtures`, `devices`, `reshare`, `power`, `restart`, `color-temperature`, `roundtrip`, `mappings`, `upgrade` and `home-assistant` in separate fresh environments on relevant pull requests and manual dispatch, and uploads reports/logs even on failure. It uses the same runner and pulls `:latest` for each scenario, just like local testing. CI needs no secrets. Compare recorded image digests when comparing runs: a new release can change the backend between runs.
+The `SHS Integration` GitHub workflow runs `smoke`, `fixtures`, `devices`, `reshare`, `power`, `restart`, `color-temperature`, `fahrenheit`, `roundtrip`, `mappings`, `upgrade` and `home-assistant` in separate fresh environments on relevant pull requests and manual dispatch, and uploads reports/logs even on failure. It uses the same runner and pulls `:latest` for each scenario, just like local testing. CI needs no secrets. Compare recorded image digests when comparing runs: a new release can change the backend between runs.
 
 SHS logs may include failed cloud, weather, update and outbound-IP requests because the backend is deliberately offline. Test success is based on device and protocol assertions, not an empty error log. Logs and protocol artifacts may contain ephemeral test tokens or pairing codes; keep them in ignored output or short-lived CI artifacts.
 
@@ -151,6 +151,7 @@ npm run test:integration -- --scenario devices
 npm run test:integration -- --scenario power
 npm run test:integration -- --scenario restart
 npm run test:integration -- --scenario color-temperature
+npm run test:integration -- --scenario fahrenheit
 npm run test:integration -- --scenario roundtrip
 npm run test:integration -- --scenario mappings
 ```
@@ -161,6 +162,7 @@ npm run test:integration -- --scenario mappings
 - `reshare` guards the sharing lifecycle in normal CI, including the regression fixed by #40.
 - `restart` guards current device state and labels after a Homey-managed app restart while preserving pairing and endpoint identity.
 - `color-temperature` guards the fallback range, source reports and controller commands for white and combined-color lights.
+- `fahrenheit` sets the disposable server country to the US and checks thermostat limits, temperature reports and controller writes. Homey OS exposes whole degrees Fahrenheit through its API. The fixture driver uses Celsius and must receive the original half-degree setpoint.
 - `power` verifies initial power conversion and a newly paired socket with an unknown reading, including live reports and an on/off command over the existing controller connection.
 - `mappings` creates one SDK fixture for each of the 81 mapping variants, imports them back into Homey, and checks every source capability and writable control.
 - `roundtrip` pairs the bridge into SHS itself, imports all 28 fixture devices plus the root bridge device, and exercises 28 source-report contracts and 17 command paths through Homey's native Matter importer. It also checks driver rejection/recovery, exclusion of imported devices from the sharing list, and control/report recovery with unchanged imported device IDs after an app restart.
