@@ -121,7 +121,7 @@ export class BridgeHarness {
       productId: 32768,
       uniqueId: 'mapping-bridge',
       serialNumber: 'mapping-test',
-      passcode: 20202021,
+      passcode: 20202022,
       discriminator,
       port: 0,
       storageServiceLocation: harness.directory,
@@ -159,7 +159,7 @@ export class BridgeHarness {
         );
       } else {
         harness.peer = await harness.controller.peers.commission({
-          passcode: 20202021,
+          passcode: harness.options.passcode,
           longDiscriminator: discriminator,
           timeout: 10000,
           onAttestationFailure: true,

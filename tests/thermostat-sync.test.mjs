@@ -83,7 +83,7 @@ test('thermostat synchronization does not override Homey schedules', { timeout: 
     deviceName: 'Thermostat test', vendorName: 'Test', vendorId: 65521,
     productName: 'Thermostat test', productId: 32768,
     uniqueId: 'thermostat-sync', serialNumber: 'test',
-    passcode: 20202021, discriminator, port: 0,
+    discriminator, port: 0,
     storageServiceLocation: directory,
     enabledDeviceIds: new Set(Object.keys(devicesById)),
   });
@@ -108,7 +108,7 @@ test('thermostat synchronization does not override Homey schedules', { timeout: 
     id: 'thermostat-controller', network: { port: 0 },
   });
   const peer = await controller.peers.commission({
-    passcode: 20202021, longDiscriminator: discriminator,
+    passcode: bridge.serverNode.state.commissioning.passcode, longDiscriminator: discriminator,
     timeout: 10000, onAttestationFailure: true,
   });
   await peer.start();

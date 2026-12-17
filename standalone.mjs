@@ -4,6 +4,7 @@ import { HomeyAPI } from 'homey-api';
 import { checkbox } from '@inquirer/prompts';
 
 import { MatterBridgeServer } from './lib/MatterBridgeServer.mjs';
+import { displayStandalonePairingCodes } from './lib/StandalonePairing.mjs';
 
 console.log('----------------------------------------------');
 console.log('Starting Matter Bridge in standalone mode...');
@@ -30,12 +31,11 @@ const server = new MatterBridgeServer({
   productId: 32768,
   uniqueId: 'standalone',
   serialNumber: 'standalone',
-  passcode: 20202021,
-  discriminator: 3840,
   port: 5540,
   enabledDeviceIds: new Set(process.env.HOMEY_DEVICE_IDS?.split(',').map(id => id.trim()).filter(id => id) || []),
 });
 await server.start();
+displayStandalonePairingCodes(server.serverNode);
 
 // Graceful Shutdown
 process.once('SIGINT', () => {
