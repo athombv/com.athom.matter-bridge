@@ -5,9 +5,11 @@ import { BridgedDeviceBasicInformation } from '@matter/main/clusters/bridged-dev
 import { LevelControl } from '@matter/main/clusters/level-control';
 import { OnOff } from '@matter/main/clusters/on-off';
 import { Thermostat } from '@matter/main/clusters/thermostat';
+import { ManualPairingCodeCodec, QrPairingCodeCodec } from '@matter/main/types';
 import { APP_ID } from '../../scripts/integration/config.mjs';
 import { createBridge } from './support/bridge.mjs';
 import { eventually } from './support/eventually.mjs';
+import { HomeyClient } from './support/HomeyClient.mjs';
 
 async function identity(matter) {
   const root = BasicInformation.Cluster;
@@ -84,4 +86,20 @@ test('upgrade from live 0.9.2 preserves pairing, shared devices and control', { 
   await eventually('The original controller must still operate the socket', async () => {
     return await homey.value(socket.id, 'onoff');
   }, false);
+});
+
+test('an unpaired 0.9.2 installation gets a new setup code on upgrade', { timeout: 180000 }, async () => {
+  const homey = new HomeyClient();
+  await homey.connect();
+  await homey.install('/output/baseline.tar.gz', { purgeSettings: true });
+  const original = await homey.state();
+  assert.equal(ManualPairingCodeCodec.decode(original.manualPairingCode).passcode, 20202021);
+
+  await homey.install('/output/app.tar.gz', { purgeSettings: false });
+  const upgraded = await homey.state();
+  const [qr] = QrPairingCodeCodec.decode(upgraded.qrPairingCode);
+  const manual = ManualPairingCodeCodec.decode(upgraded.manualPairingCode);
+  assert.equal(upgraded.commissioned, false);
+  assert.notEqual(manual.passcode, 20202021);
+  assert.equal(manual.passcode, qr.passcode);
 });

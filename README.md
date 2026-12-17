@@ -5,6 +5,10 @@ This app exposes Homey Pro's devices to Matter, so users can include them in App
 ## Pairing platforms
 
 Open the app's settings and scan the initial QR code in your first Matter platform.
+Each bridge generates its own setup code and keeps it across restarts. If you saved
+the old shared code before upgrading, use the code now shown in settings instead.
+Already paired platforms stay connected. Keep the QR and numeric codes private.
+
 Initial setup shows only pairing, without tabs or a five-minute countdown. After pairing,
 the **Devices** and **Pairing** tabs appear and **Devices** opens automatically.
 Choose the Homey devices to share there, using the existing room
@@ -111,7 +115,8 @@ $ npm run standalone
 
 This will run a separate server, but you don't need to upload it to Homey Pro every time, which saves a lot of precious development time. It automatically reloads on file changes.
 
-Scan the QR Code in the terminal with e.g. Apple Home to perform the initial pairing.
+Scan the QR code in the interactive terminal with your first Matter platform.
+Standalone mode stores its setup code in `.matter/` and omits codes from redirected output.
 
 > See .envrc.sample for the required environment variables.
 
