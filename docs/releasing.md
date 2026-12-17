@@ -11,9 +11,9 @@
    from a clean checkout. The SHS runner packages local edits and untracked
    source files by default.
 
-The manual [version workflow](../.github/workflows/homey-app-version.yml) also
-bumps the version, commits, pushes, tags and creates a GitHub release. Running
-it on an already versioned candidate would bump the version again.
+The manual [version workflow](../.github/workflows/homey-app-version.yml)
+bumps the version and pushes the preparation commit. Skip it if the version
+has already been set. Tags and GitHub releases follow Store publication.
 
 ## Verify the candidate
 
@@ -47,8 +47,9 @@ a bridge that has never been paired.
    values intended for publication. The CLI submits those values with the build.
    Run `homey app publish` and **answer No to the version bump**. The
    [interactive prompt defaults to Yes](https://github.com/athombv/node-homey/blob/v4.4.4/lib/App.js#L1471-L1494).
-   Verify the build ID, version and changelog in Homey Developer Tools before
-   selecting the requested channel.
+   Record the build ID alongside the full upload commit SHA (`git rev-parse HEAD`).
+   Verify the version and changelog in Homey Developer Tools before selecting
+   the requested channel.
 2. Confirm the build is available on that channel in the App Store. After a
    test release, verify that stable still points to the previous stable build.
 3. For an authorized live check, record the pairing, selected devices, controller
@@ -67,3 +68,26 @@ For an authorized announcement, use `homeyCommunityTopicId` in the manifest
 to find the official topic. Keep setup instructions in the first post and
 testing requests in the second. Label features available only on the test
 channel and verify the public links after editing.
+
+## Sync GitHub releases
+
+After confirming the Store channel, run [Sync GitHub release with Homey](../.github/workflows/github-release.yml)
+from `master`. Choose `test` or `stable`, enter the build number and the full
+SHA recorded at upload, and leave **Publish on GitHub** unchecked for a preview.
+The [public Store API](https://apps-api.athom.com/api/v1/app/com.athom.matter-bridge)
+identifies the build and changelog but does not provide a Git SHA. Multiple
+commits can share the same app version. Use the upload record, even if the
+current branch still reports the same version.
+
+Review the summary. When authorized to publish on GitHub, repeat with the
+same inputs and **Publish on GitHub** checked. Verify the [releases page](https://github.com/athombv/com.athom.matter-bridge/releases)
+and the commit behind the tag.
+
+- **Test** creates `vX.Y.Z` as a prerelease. Latest stays on stable.
+- **Stable** promotes the same build and tag to Latest. It can also create a
+  release for a live build that never had a GitHub prerelease.
+- Keep the `Homey build N` line in the release notes when editing them. The
+  workflow checks it before promotion. It refuses to move an existing tag,
+  downgrade a stable release or republish a superseded Store build.
+
+This workflow only changes GitHub. It never uploads an app or switches Store channels.

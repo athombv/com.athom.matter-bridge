@@ -1,0 +1,45 @@
+name: Sync GitHub release with Homey
+on:
+  workflow_dispatch:
+    inputs:
+      channel:
+        description: Confirmed Homey App Store channel
+        type: choice
+        options: [test, stable]
+        required: true
+      build:
+        description: Homey build number
+        type: string
+        required: true
+      commit:
+        description: Full commit SHA recorded at upload
+        type: string
+        required: true
+      publish:
+        description: Publish on GitHub (leave unchecked to preview)
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency: github-release
+
+jobs:
+  release:
+    if: github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check Store build and sync GitHub release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CHANNEL: ${{ inputs.channel }}
+          BUILD: ${{ inputs.build }}
+          COMMIT: ${{ inputs.commit }}
+          PUBLISH: ${{ inputs.publish }}
+        run: bash scripts/github-release.sh | tee -a "$GITHUB_STEP_SUMMARY"

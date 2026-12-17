@@ -16,7 +16,7 @@ on:
         description: Changelog
         required: true
 
-# Needed in order to push the commit and create a release
+# Only prepare the version commit. GitHub releases follow the confirmed Store channel.
 permissions:
   contents: write
 
@@ -41,10 +41,4 @@ jobs:
 
           git add -A
           git commit -m "Update Homey App Version to v${{ steps.update_app_version.outputs.version }}"
-          git tag "v${{ steps.update_app_version.outputs.version }}"
-
-          git push origin HEAD --tags
-          gh release create "v${{ steps.update_app_version.outputs.version }}" -t "v${{ steps.update_app_version.outputs.version }}" --notes "" --generate-notes
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          GH_TOKEN: ${{ github.token }}
+          git push origin HEAD
