@@ -16,6 +16,8 @@ SUPPORTED DEVICES
 
 The Devices tab shows which features Homey can share. Each Matter controller decides which features it displays.
 
+Select a Homey light group in the Devices tab to control it as one light. You can still share individual bulbs separately.
+
 USAGE
 After installing the app, visit the app's settings.
 

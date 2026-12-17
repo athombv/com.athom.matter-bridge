@@ -14,6 +14,43 @@ const readings = [
   ['alarm_battery', 'PowerSource', 'batChargeLevel', 1, 0],
 ];
 
+test('new Homey light groups and virtual sockets work before their first command', { timeout: 30000 }, async (t) => {
+  const harness = await BridgeHarness.create([
+    { id: 'group', class: 'light', driverId: 'homey:virtualdrivergroup:driver',
+      settings: { deviceIds: ['a', 'b'] }, capabilities: { onoff: { value: null }, dim: { value: null } } },
+    { id: 'a', class: 'light', capabilities: { onoff: { value: true }, dim: { value: 0.5 } } },
+    { id: 'b', class: 'light', capabilities: { onoff: { value: false }, dim: { value: 0.5 } } },
+    { id: 'virtual', class: 'socket', driverId: 'homey:virtualdrivervirtualsocket:driver',
+      capabilities: { onoff: { value: null } } },
+  ], { bridgeOptions: { enabledDeviceIds: new Set(['group', 'virtual']) } });
+  t.after(async () => { await harness.close(); });
+  const { group, virtual, a, b } = harness.devices;
+  for (const id of ['group', 'virtual']) {
+    const parent = harness.bridge.deviceEndpoints[id].number;
+    assert.equal(await harness.read(parent, 'BridgedDeviceBasicInformation', 'reachable'), true);
+  }
+  const light = harness.endpoint(group.id);
+  const socket = harness.endpoint(virtual.id);
+  assert.equal(await harness.read(light, 'OnOff', 'onOff'), true);
+  assert.equal(await harness.read(light, 'LevelControl', 'currentLevel'), 128);
+  assert.equal(await harness.read(socket, 'OnOff', 'onOff'), false);
+  assert.deepEqual(virtual.writes, []);
+  assert.deepEqual(group.writes, []);
+  await harness.invoke(socket, 'OnOff', 'on', {});
+  await harness.expectReport(socket, 'OnOff', 'onOff', true);
+  await harness.invoke(light, 'OnOff', 'off', {});
+  await harness.expectReport(light, 'OnOff', 'onOff', false);
+  assert.deepEqual(group.writes, [{ capabilityId: 'onoff', value: false }]);
+  assert.deepEqual(virtual.writes, [{ capabilityId: 'onoff', value: true }]);
+  await harness.restart();
+  assert.equal(harness.endpoint(group.id), light);
+  assert.equal(await harness.read(light, 'OnOff', 'onOff'), false);
+  assert.equal(await harness.read(socket, 'OnOff', 'onOff'), true);
+  assert.equal(group.writes.length, 1);
+  assert.equal(a.writes.length + b.writes.length, 0);
+  assert.deepEqual(harness.errors, []);
+});
+
 test('unknown boolean readings stay unavailable until a known reading arrives', { timeout: 60000 }, async (t) => {
   const fixtures = readings.map(([id]) => {
     return {

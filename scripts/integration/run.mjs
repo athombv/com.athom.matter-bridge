@@ -221,7 +221,7 @@ async function testHomeAssistant(state) {
     '--volume', `${root}:/workspace:ro`, '--volume', `${state.directory}:/output`, '--workdir', '/workspace',
     state.image, 'node', 'tests/integration/home-assistant/driver.mjs'], { quiet: true });
   await run('docker', ['run', '--detach', '--name', controller, ...network,
-    '--volume', `${server}:/server:ro`, state.image, 'node', '/server/node_modules/matter-server/dist/esm/MatterServer.js',
+    '--volume', `${server}:/server:ro`, state.image, 'node', '/server/node_modules/.bin/matter-server',
     '--storage-path', '/tmp/fabric', '--port', '15584', '--listen-address', '127.0.0.1',
     '--enable-test-net-dcl', '--disable-dashboard', '--log-level', 'warning'], { quiet: true });
 

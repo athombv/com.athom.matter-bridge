@@ -14,6 +14,16 @@ the **Devices** and **Pairing** tabs appear and **Devices** opens automatically.
 Choose the Homey devices to share there, using the existing room
 groups and device tiles. Every connected platform receives the same selection.
 
+Select a built-in Homey light group to share it as one light. Its bulbs can still
+be shared individually. Homey controls the group and exposes the features all
+members have in common. For example, grouping a dimmable white bulb with a
+dimmable color bulb gives you on/off and brightness controls.
+
+For a new group without a Homey reading, the bridge initially shows the group as
+on if any bulb is on. Brightness and color are initialized when the bulbs agree.
+After that, the bridge follows Homey's group readings. If the bulbs differ,
+Homey can keep the last group reading until the bulbs agree again.
+
 To connect or re-pair a platform, open **Pairing** and select **Start pairing**. Scan the new QR
 code or copy its numeric code into that platform within five minutes. Each attempt
 has fresh temporary credentials; existing connections and device identities stay
