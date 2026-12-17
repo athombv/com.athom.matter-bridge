@@ -7,10 +7,23 @@ assignees: ''
 
 ---
 
-If you have a device within Homey that's only partially working in another Matter controller such as Apple Home, please embed the device's JSON in your issue.
+**This report is public.** Never paste a full device export, logs, pairing codes or QR codes.
+Leave out device and room names, device and zone IDs, network addresses, tokens, readings and timestamps.
 
-**Device JSON**
+**What happened?**
 
-```json
-Replace this section. To get your device's JSON, visit https://my.homey.app, right-click the device and  while holding [Alt] or [⌥], click **Copy JSON**. Then paste over this instruction.
-```
+- Device brand and model
+- Homey OS and Matter Bridge versions
+- Matter controller and version (for example, Apple Home)
+- Steps to reproduce
+- What you expected and what you saw
+
+**Optional device details**
+
+If you have the device JSON, copy only the following fields into the issue.
+Use capability names only (for example, `onoff` and `dim`). Omit anything you are unsure about.
+
+- `driverId` (the driver type, never the device's `id`)
+- `class`
+- `virtualClass` if set
+- `capabilities` (names only, never `capabilitiesObj`)
