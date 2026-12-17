@@ -88,5 +88,8 @@
   },
   "0.10.1": {
     "en": "Dim-only lights now remember their brightness when you turn them off and restart Matter Bridge. Fixed duplicate updates after sharing a device again and improved handling of long device names with accented characters or emoji."
+  },
+  "0.10.2": {
+    "en": "Fixed temperature readings and thermostat settings on Homeys that use Fahrenheit. Curtains with both movement and position controls now use their native Open, Close and Stop commands. The Devices tab now sorts zones and devices by name and number."
   }
 }
