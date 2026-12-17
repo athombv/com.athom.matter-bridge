@@ -130,7 +130,7 @@ const mutations = [
     id: 'stale-restored-state',
     mapping: 'socket',
     suite: 'mapping-upgrade.test.mjs',
-    from: 'await update();',
+    from: 'await update(initialValues);',
     to: 'continue;',
     evidence: 'after offline source change',
   },
