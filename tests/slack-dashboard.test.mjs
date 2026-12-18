@@ -43,7 +43,18 @@ function workspace() {
           }),
         };
       case 'conversations.history':
-        return { messages };
+        return {
+          messages: messages.filter((message) => {
+            return !message.thread_ts;
+          }),
+        };
+      case 'conversations.replies':
+        assert.ok(body.ts);
+        return {
+          messages: messages.filter((message) => {
+            return message.ts === body.ts || message.thread_ts === body.ts;
+          }),
+        };
       case 'pins.add':
         pins.add(body.timestamp);
         return {};
@@ -278,5 +289,113 @@ test('deleting the entire pin recovers the last surviving announcement without r
   assert.equal(await refresh(data, channel, request), 'created and pinned');
   assert.equal(await lastReply(channel, request), id);
   assert.equal(await announceReplies(replies, channel, request), 0);
+  assert.equal(messages.length, 2);
+});
+
+const commented = {
+  ...opened,
+  action: 'created',
+  comment: {
+    id: 9876543210,
+    user: { login: 'another-user' },
+    body: '> quoted text\n\n<!channel> **It works** @here\n```\nsample log\n```',
+    html_url: 'https://example.org/untrusted',
+  },
+};
+
+test('comments are posted once inside the original issue thread with a direct link and safe preview', async () => {
+  const { messages, channel, request } = workspace();
+  await announceIssue(opened, channel, request);
+  const [parent] = messages;
+  await announceIssue({ ...opened, issue: { ...opened.issue, number: 420 } }, channel, request);
+
+  assert.equal(await announceIssue(commented, channel, request), 'posted');
+  assert.equal(await announceIssue(commented, channel, request), 'already posted');
+  assert.equal(messages.length, 3);
+
+  const reply = messages[2];
+  assert.equal(reply.thread_ts, parent.ts);
+  assert.equal(reply.reply_broadcast, false);
+  assert.equal(reply.unfurl_links, false);
+  const [heading, preview] = reply.blocks;
+  const elements = heading.elements[0].elements;
+  assert.equal(elements[0].type, 'text');
+  assert.equal(elements[0].text, 'another-user');
+  assert.equal(elements[2].url, 'https://github.com/athombv/com.athom.matter-bridge/issues/42#issuecomment-9876543210');
+  assert.equal(preview.text.type, 'plain_text');
+  assert.equal(preview.text.text, 'It works @here');
+  assert.doesNotMatch(JSON.stringify(reply), /sample log|quoted text|example.org|<!channel>/);
+
+  const next = { ...commented, comment: { ...commented.comment, id: 9876543211, body: '![img](https://example.org)' } };
+  assert.equal(await announceIssue(next, channel, request), 'posted');
+  assert.equal(messages[3].thread_ts, parent.ts);
+  assert.equal(messages[3].blocks.length, 1);
+});
+
+test('rejects PR comments, edits, deletions and malformed comments before using Slack', async () => {
+  const events = [
+    { ...commented, issue: { ...opened.issue, pull_request: {} } },
+    { ...commented, action: 'edited' },
+    { ...commented, action: 'deleted' },
+    { ...commented, comment: null },
+    { ...commented, comment: { ...commented.comment, id: '1' } },
+    { ...commented, comment: { ...commented.comment, body: null } },
+    { ...commented, comment: { ...commented.comment, user: null } },
+  ];
+
+  for (const event of events) {
+    await assert.rejects(announceIssue(event, 'channel', assert.fail), /Expected an issue|Invalid issue|Invalid comment/);
+  }
+});
+
+test('the first comment creates a parent for an older issue and a failed reply can resume under it', async () => {
+  const { messages, channel, request } = workspace();
+  await assert.rejects(announceIssue(commented, channel, async (method, body) => {
+    if (method === 'chat.postMessage' && body.thread_ts) {
+      throw new Error('interrupted');
+    }
+
+    return await request(method, body);
+  }), /interrupted/);
+
+  assert.equal(messages.length, 1);
+  const [parent] = messages;
+  assert.match(parent.blocks[0].text.text, /issues\/42\|Issue #42>/);
+  assert.equal(parent.blocks[1].text.text, opened.issue.title);
+  assert.doesNotMatch(JSON.stringify(parent), /New issue|It works|Private diagnostic details/);
+  assert.equal(await announceIssue(commented, channel, request), 'posted');
+  assert.equal(await announceIssue(opened, channel, request), 'already posted');
+  assert.equal(await announceIssue(commented, channel, request), 'already posted');
+  assert.equal(messages.length, 2);
+  assert.equal(messages[1].thread_ts, parent.ts);
+});
+
+test('thread lookup paginates and only trusts markers from our bot under the matching parent', async () => {
+  const { messages, channel, request } = workspace();
+  await announceIssue(commented, channel, request);
+  const [parent, reply] = messages;
+  const pages = [];
+
+  const result = await announceIssue(commented, channel, async (method, body) => {
+    if (method !== 'conversations.replies') {
+      return await request(method, body);
+    }
+
+    assert.equal(body.ts, parent.ts);
+    pages.push(body.cursor);
+
+    if (!body.cursor) {
+      return {
+        messages: [parent, { ...reply, bot_id: 'another-bot' }],
+        has_more: true,
+        response_metadata: { next_cursor: 'more' },
+      };
+    }
+
+    return { messages: [reply] };
+  });
+
+  assert.deepEqual(pages, ['', 'more']);
+  assert.equal(result, 'already posted');
   assert.equal(messages.length, 2);
 });

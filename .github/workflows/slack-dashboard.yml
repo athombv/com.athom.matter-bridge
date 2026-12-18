@@ -7,6 +7,8 @@ on:
   workflow_dispatch:
   issues:
     types: [opened]
+  issue_comment:
+    types: [created]
 
 permissions:
   contents: read
@@ -14,13 +16,15 @@ permissions:
   pull-requests: read
 
 concurrency:
-  # A burst of new issues must not displace another issue or a pending refresh.
+  # Serialize each issue's posts without replacing earlier pending comments.
   group: slack-dashboard-${{ github.event.issue.number || 'refresh' }}
-  cancel-in-progress: false
+  queue: max
 
 jobs:
   refresh:
-    if: github.repository == 'athombv/com.athom.matter-bridge' && github.ref == 'refs/heads/master'
+    if: >-
+      github.repository == 'athombv/com.athom.matter-bridge' &&
+      github.ref == 'refs/heads/master' && !github.event.issue.pull_request
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -31,18 +35,18 @@ jobs:
         with:
           node-version: 22.20.0
       - name: Read public Store and repository data
-        if: github.event_name != 'issues'
+        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
         env:
           GH_TOKEN: ${{ github.token }}
         run: node scripts/dashboard-data.mjs > "$RUNNER_TEMP/dashboard.json"
       - name: Refresh the pin and announce Store changes
-        if: github.event_name != 'issues'
+        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
         env:
           SLACK_TOKEN: ${{ secrets.SLACK_HOMEY_GITHUB_APP }}
           SLACK_CHANNEL: ${{ secrets.SLACK_DASHBOARD_CHANNEL }}
         run: node scripts/slack-dashboard.mjs < "$RUNNER_TEMP/dashboard.json"
-      - name: Announce the newly opened issue
-        if: github.event_name == 'issues'
+      - name: Announce GitHub issues and thread their comments
+        if: github.event_name == 'issues' || github.event_name == 'issue_comment'
         env:
           SLACK_TOKEN: ${{ secrets.SLACK_HOMEY_GITHUB_APP }}
           SLACK_CHANNEL: ${{ secrets.SLACK_DASHBOARD_CHANNEL }}
