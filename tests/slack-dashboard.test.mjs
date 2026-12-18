@@ -166,6 +166,7 @@ const opened = {
   repository: { full_name: 'athombv/com.athom.matter-bridge' },
   issue: {
     number: 42,
+    state: 'open',
     created_at: '2026-03-01T10:00:00Z',
     title: '<!channel> <https://example.com|view> *hello*',
     body: 'Private diagnostic details',
@@ -297,6 +298,7 @@ const commented = {
   action: 'created',
   comment: {
     id: 9876543210,
+    created_at: '2026-03-03T11:00:00Z',
     user: { login: 'another-user' },
     body: '> quoted text\n\n<!channel> **It works** @here\n```\nsample log\n```',
     html_url: 'https://example.org/untrusted',
@@ -398,4 +400,51 @@ test('thread lookup paginates and only trusts markers from our bot under the mat
   assert.deepEqual(pages, ['', 'more']);
   assert.equal(result, 'already posted');
   assert.equal(messages.length, 2);
+});
+
+test('close and reopen edit the original issue in place and preserve threaded comments', async () => {
+  const { messages, channel, request } = workspace();
+  await announceIssue(opened, channel, request);
+  await announceIssue(commented, channel, request);
+  const [parent, reply] = messages;
+  const ts = parent.ts;
+  const closed = { ...opened, action: 'closed', issue: { ...opened.issue, state: 'closed' } };
+
+  assert.equal(await announceIssue(closed, channel, request), 'updated');
+  assert.match(parent.blocks[0].text.text, /🟣 .*Issue #42.*Closed.*example-user/);
+  assert.match(parent.text, /Closed$/);
+  assert.equal(parent.blocks[1].text.text, opened.issue.title);
+  assert.equal(await announceIssue(closed, channel, request), 'already posted');
+  assert.equal(await announceIssue({ ...opened, action: 'reopened' }, channel, request), 'updated');
+  assert.match(parent.blocks[0].text.text, /🟢 .*Issue #42.*Open/);
+  assert.equal(parent.ts, ts);
+  assert.equal(reply.thread_ts, ts);
+  assert.equal(await announceIssue(commented, channel, request), 'already posted');
+  assert.equal(messages.length, 2);
+});
+
+test('backfill creates one open parent and a delayed close uses the current GitHub state', async () => {
+  const { messages, channel, request } = workspace();
+  const backfill = { ...opened, action: 'backfill' };
+  assert.equal(await announceIssue(backfill, channel, request), 'posted');
+  assert.equal(await announceIssue(backfill, channel, request), 'already posted');
+  assert.equal(await announceIssue(commented, channel, request), 'posted');
+  assert.equal(await announceIssue({ ...opened, action: 'closed' }, channel, request), 'already posted');
+  assert.equal(messages.length, 2);
+  assert.match(messages[0].text, /Issue #42 · Open/);
+  assert.match(messages[0].blocks[0].text.text, /Opened 1 Mar 2026/);
+  assert.match(messages[1].blocks[0].elements[0].elements[3].text, /3 Mar 2026/);
+  assert.doesNotMatch(messages[0].text, /New issue/);
+  assert.equal(messages[1].thread_ts, messages[0].ts);
+});
+
+test('missing closed issues stay quiet and invalid states cannot edit Slack', async () => {
+  const { messages, channel, request } = workspace();
+  const closed = { ...opened, action: 'closed', issue: { ...opened.issue, state: 'closed' } };
+  await announceIssue(closed, channel, request);
+  assert.equal(messages.length, 0);
+  await announceIssue({ ...opened, action: 'reopened' }, channel, request);
+  assert.match(messages[0].text, /Open$/);
+  const invalid = { ...closed, issue: { ...closed.issue, state: 'invalid' } };
+  await assert.rejects(announceIssue(invalid, channel, assert.fail), /Invalid issue state/);
 });

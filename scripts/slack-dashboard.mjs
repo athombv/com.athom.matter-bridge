@@ -122,13 +122,14 @@ function replyMessage(reply) {
 export async function announceIssue(event, channel, request) {
   const { issue, comment } = event;
   const isComment = event.action === 'created';
+  const isStateChange = event.action === 'closed' || event.action === 'reopened';
 
   if (event.repository?.full_name !== 'athombv/com.athom.matter-bridge') {
     throw new Error('Expected an issue from the upstream repository.');
   }
 
-  if (!isComment && event.action !== 'opened') {
-    throw new Error('Expected an issue opening or a new comment.');
+  if (!isComment && !isStateChange && event.action !== 'opened' && event.action !== 'backfill') {
+    throw new Error('Expected an issue event or a new comment.');
   }
 
   if (issue?.pull_request || !Number.isSafeInteger(issue?.number) || issue.number < 1) {
@@ -137,6 +138,10 @@ export async function announceIssue(event, channel, request) {
 
   if (typeof issue.title !== 'string' || !issue.title.trim()) {
     throw new Error('Missing issue title.');
+  }
+
+  if (issue.state !== 'open' && issue.state !== 'closed') {
+    throw new Error('Invalid issue state.');
   }
 
   const created = Date.parse(issue.created_at);
@@ -164,6 +169,15 @@ export async function announceIssue(event, channel, request) {
   const oldest = Math.floor(created / 1000) - 60;
   const parent = await findMessage(request, channel, bot, key, { oldest });
 
+  if (parent && isStateChange) {
+    const payload = issueMessage(issue, 'Issue');
+
+    if (parent.text !== payload.text) {
+      await publish(request, channel, payload, key, parent.ts);
+      return 'updated';
+    }
+  }
+
   if (parent && !isComment) {
     return 'already posted';
   }
@@ -171,7 +185,11 @@ export async function announceIssue(event, channel, request) {
   let parentTs = parent?.ts;
 
   if (!parentTs) {
-    const label = isComment ? 'Issue' : 'New issue';
+    if (issue.state === 'closed' && !isComment) {
+      return 'skipped missing closed issue';
+    }
+
+    const label = event.action === 'opened' ? 'New issue' : 'Issue';
     parentTs = await publish(request, channel, issueMessage(issue, label), key);
   }
 
@@ -195,17 +213,20 @@ export async function announceIssue(event, channel, request) {
 
 function issueMessage(issue, label) {
   const url = `${repo}/issues/${issue.number}`;
+  const status = issue.state === 'closed' ? 'Closed' : 'Open';
+  const icon = issue.state === 'closed' ? '🟣' : '🟢';
   const author = issue.user?.login;
   const byline = typeof author === 'string' && /^[a-zA-Z0-9-]+(?:\[bot\])?$/.test(author)
     ? `   ·   ${author}`
     : '';
   const title = issue.title.trim().slice(0, 512);
+  const opened = calendarDate(issue.created_at);
 
   // Only the canonical issue link and a validated login enter Slack markup.
   return {
-    text: `Matter Bridge · ${label} #${issue.number}`,
+    text: `Matter Bridge · ${label} #${issue.number} · ${status}`,
     blocks: [
-      section(`🐛 *<${url}|${label} #${issue.number}>*${byline}`),
+      section(`${icon} *<${url}|${label} #${issue.number}>*   ·   ${status}${byline}   ·   Opened ${opened}`),
       { type: 'section', text: { type: 'plain_text', text: title, emoji: false } },
     ],
   };
@@ -218,6 +239,11 @@ function commentMessage(issue, comment, parentTs) {
     { type: 'text', text: ' ' },
     { type: 'link', url, text: `commented on #${issue.number}` },
   ];
+
+  if (Number.isFinite(Date.parse(comment.created_at))) {
+    heading.push({ type: 'text', text: `   ·   ${calendarDate(comment.created_at)}` });
+  }
+
   const blocks = [{ type: 'rich_text', elements: [{ type: 'rich_text_section', elements: heading }] }];
   const preview = replyPreview(comment.body);
 
@@ -461,6 +487,10 @@ function publishedDate(date) {
     return 'Today';
   }
 
+  return calendarDate(date);
+}
+
+function calendarDate(date) {
   return new Date(date).toLocaleDateString('en-GB', {
     day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC',
   });
