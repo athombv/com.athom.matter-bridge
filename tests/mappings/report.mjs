@@ -54,6 +54,7 @@ try {
   failed = true;
 }
 const phases = [
+  'unsharing during the last controller reset removes the endpoint and permits sharing again',
   'bridge mapping contracts through a Matter controller',
   'every mapping restores current Homey state with an existing pairing',
   '0.9.0 storage retains paired endpoints alongside new variants',

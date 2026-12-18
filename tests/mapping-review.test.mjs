@@ -242,6 +242,17 @@ test('a failed unsubscribe before removal does not leave duplicate listeners aft
   await harness.expectReport(harness.endpoint(device.id), 'OnOff', 'onOff', false);
 });
 
+async function recommission(harness) {
+  harness.peer = await harness.controller.peers.commission({
+    passcode: harness.options.passcode,
+    longDiscriminator: harness.options.discriminator,
+    timeout: 10000,
+    onAttestationFailure: true,
+  });
+  await harness.peer.start();
+  await harness.subscribe();
+}
+
 test('pairing again after the last fabric leaves restores source values and controller writes', { timeout: 45000 }, async (t) => {
   const fixtures = mappings.filter((fixture) => {
     return ['thermostat-off-heat', 'fan-speed', 'socket-with-energy'].includes(fixture.id);
@@ -264,14 +275,7 @@ test('pairing again after the last fabric leaves restores source values and cont
   await online;
   assert.equal(server.lifecycle.isCommissioned, false);
 
-  harness.peer = await harness.controller.peers.commission({
-    passcode: harness.options.passcode,
-    longDiscriminator: harness.options.discriminator,
-    timeout: 10000,
-    onAttestationFailure: true,
-  });
-  await harness.peer.start();
-  await harness.subscribe();
+  await recommission(harness);
 
   const climate = harness.endpoint(thermostat.id);
   const speed = harness.endpoint(fan.id);
@@ -289,5 +293,41 @@ test('pairing again after the last fabric leaves restores source values and cont
     { capabilityId: 'thermostat_mode', value: 'off' },
   ]);
   assert.deepEqual(fan.writes, [{ capabilityId: 'fan_speed', value: 0.25 }]);
+  assert.deepEqual(harness.errors, []);
+});
+
+test('unsharing during the last controller reset removes the endpoint and permits sharing again', { timeout: 30000 }, async (t) => {
+  const harness = await BridgeHarness.create([{
+    id: 'socket', class: 'socket', capabilities: { onoff: { value: true, setable: true } },
+  }]);
+  t.after(async () => { await harness.close(); });
+  const { bridge, devices: { socket } } = harness;
+  const server = bridge.serverNode;
+  await harness.subscription.close();
+  await harness.readInteraction.close();
+
+  // At this point child endpoints are inactive and the node has yet to restart them.
+  let removal;
+  server.lifecycle.reset.once(() => {
+    removal = bridge.disableDevice(socket.id);
+  });
+  const online = new Promise((resolve) => {
+    server.lifecycle.online.once(() => { resolve(); });
+  });
+  await harness.peer.decommission();
+  await online;
+  assert.ok(removal);
+  await removal;
+  assert.deepEqual(harness.errors, []);
+  assert.equal(bridge.deviceEndpoints[socket.id], undefined);
+  assert.equal(bridge.deviceEndpointInstances[socket.id], undefined);
+  assert.equal(socket.listeners.get('onoff').size, 0);
+
+  await bridge.enableDevice(socket.id);
+  await recommission(harness);
+  const endpoint = harness.endpoint(socket.id);
+  assert.equal(await harness.read(endpoint, 'OnOff', 'onOff'), true);
+  assert.equal(socket.listeners.get('onoff').size, 1);
+  assert.deepEqual(socket.writes, []);
   assert.deepEqual(harness.errors, []);
 });
