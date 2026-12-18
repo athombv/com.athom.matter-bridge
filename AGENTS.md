@@ -2,6 +2,13 @@
 
 ## Changing bridge behavior
 
+- Prioritize correctness and consistent behavior across devices and controllers.
+  Base mappings on the meaning of Homey capabilities and the Matter specification.
+  Use individual reports to find gaps in those rules. Avoid per-model settings,
+  controller-specific workarounds and guesses about what a capability means.
+- If a controller cannot represent a feature or Homey lacks the information needed
+  to map it reliably, document the limitation and keep existing controls working.
+  Only generalize a fix when tests show it also works for comparable devices.
 - Edit the manifest in `.homeycompose/app.json`. Run `homey app build` and include
   the regenerated `app.json` when it changes.
 - Trace device selection through `lib/MatterBridgeApp.mjs` and endpoint behavior
