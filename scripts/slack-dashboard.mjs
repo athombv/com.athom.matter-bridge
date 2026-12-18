@@ -1,10 +1,11 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
+import { setTimeout as delay } from 'node:timers/promises';
+import { community, topicId } from './community-replies.mjs';
 
 const repo = 'https://github.com/athombv/com.athom.matter-bridge';
 const store = 'https://homey.app/en-us/app/com.athom.matter-bridge/';
 const developer = 'https://tools.developer.homey.app/apps/app/com.athom.matter-bridge';
-const community = 'https://community.homey.app/t/163644';
 const sender = {
   username: 'Matter Bridge',
   icon_url: 'https://raw.githubusercontent.com/athombv/com.athom.matter-bridge/master/.github/assets/matter-bridge.png',
@@ -14,6 +15,9 @@ const channels = {
   test: { name: 'Test', url: `${store}test/`, icon: '🟠' },
 };
 const marker = 'matter-bridge.dashboard.';
+const replyMarker = `matter-bridge.community.${topicId}.`;
+// The opening post and the author's follow-up were already live when alerts started.
+const lastExistingPost = 809241;
 
 if (import.meta.main) {
   const { SLACK_CHANNEL, SLACK_TOKEN } = process.env;
@@ -22,14 +26,70 @@ if (import.meta.main) {
     throw new Error('Missing Slack dashboard configuration.');
   }
 
-  const data = JSON.parse(readFileSync(0, 'utf8'));
+  const command = process.argv[2];
 
-  if (process.argv[2] === '--issue') {
-    const result = await announceIssue(data, SLACK_CHANNEL, slack);
-    console.log(`Issue announcement ${result}.`);
+  if (command === '--last-reply') {
+    console.log(await lastReply(SLACK_CHANNEL, slack));
   } else {
-    const result = await refresh(data, SLACK_CHANNEL, slack);
-    console.log(`Dashboard ${result}.`);
+    const data = JSON.parse(readFileSync(0, 'utf8'));
+
+    if (command === '--issue') {
+      const result = await announceIssue(data, SLACK_CHANNEL, slack);
+      console.log(`Issue announcement ${result}.`);
+    } else if (command === '--community') {
+      await announceReplies(data, SLACK_CHANNEL, slack);
+      console.log(`Community replies announced: ${data.length}.`);
+    } else {
+      const result = await refresh(data, SLACK_CHANNEL, slack);
+      console.log(`Dashboard ${result}.`);
+    }
+  }
+}
+
+// Slack history is newest first. Each successful post records its own progress,
+// so the next run can resume even if a later post in the batch failed.
+export async function lastReply(channel, request) {
+  const bot = await botId(request);
+  const latest = await findMessage(request, channel, bot, replyMarker);
+
+  if (!latest) {
+    return lastExistingPost;
+  }
+
+  const key = latest.blocks[0].block_id;
+  const id = Number(key.slice(replyMarker.length).split('.')[0]);
+
+  if (!Number.isSafeInteger(id) || id <= lastExistingPost) {
+    throw new Error('Invalid Community announcement marker.');
+  }
+
+  return id;
+}
+
+export async function announceReplies(replies, channel, request) {
+  for (const [index, reply] of replies.entries()) {
+    if (!Number.isSafeInteger(reply.id) || !Number.isSafeInteger(reply.number)) {
+      throw new Error('Invalid Community reply.');
+    }
+
+    const title = `Homey Community reply #${reply.number}`;
+    const heading = [
+      { type: 'text', text: '💬 ' },
+      { type: 'text', text: reply.author, style: { bold: true } },
+      { type: 'text', text: ' replied on ' },
+      { type: 'link', url: `${community}/${reply.number}`, text: `Homey Community · #${reply.number}` },
+    ];
+    const blocks = [{ type: 'rich_text', elements: [{ type: 'rich_text_section', elements: heading }] }];
+
+    if (reply.preview) {
+      blocks.push({ type: 'section', text: { type: 'plain_text', text: reply.preview, emoji: false } });
+    }
+
+    if (index > 0) {
+      await delay(1100);
+    }
+
+    await publish(request, channel, { text: title, blocks }, `${replyMarker}${reply.id}.`);
   }
 }
 

@@ -46,3 +46,31 @@ jobs:
           SLACK_TOKEN: ${{ secrets.SLACK_HOMEY_GITHUB_APP }}
           SLACK_CHANNEL: ${{ secrets.SLACK_DASHBOARD_CHANNEL }}
         run: node scripts/slack-dashboard.mjs --issue < "$GITHUB_EVENT_PATH"
+
+  community:
+    if: >-
+      github.repository == 'athombv/com.athom.matter-bridge' &&
+      github.ref == 'refs/heads/master' && github.event_name != 'issues'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 22.20.0
+      - name: Find the last announced Community post
+        env:
+          SLACK_TOKEN: ${{ secrets.SLACK_HOMEY_GITHUB_APP }}
+          SLACK_CHANNEL: ${{ secrets.SLACK_DASHBOARD_CHANNEL }}
+        run: node scripts/slack-dashboard.mjs --last-reply > "$RUNNER_TEMP/last-reply"
+      - name: Read new public replies
+        run: node scripts/community-replies.mjs < "$RUNNER_TEMP/last-reply" > "$RUNNER_TEMP/replies.json"
+      - name: Announce Community replies
+        env:
+          SLACK_TOKEN: ${{ secrets.SLACK_HOMEY_GITHUB_APP }}
+          SLACK_CHANNEL: ${{ secrets.SLACK_DASHBOARD_CHANNEL }}
+        run: node scripts/slack-dashboard.mjs --community < "$RUNNER_TEMP/replies.json"
