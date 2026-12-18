@@ -2,7 +2,8 @@ name: Matter Bridge Slack updates
 
 on:
   schedule:
-    - cron: '13,43 * * * *'
+    - cron: '13 * * * *' # Dashboard and Community
+    - cron: '43 * * * *' # Dashboard only
   workflow_dispatch:
   issues:
     types: [opened]
@@ -50,7 +51,8 @@ jobs:
   community:
     if: >-
       github.repository == 'athombv/com.athom.matter-bridge' &&
-      github.ref == 'refs/heads/master' && github.event_name != 'issues'
+      github.ref == 'refs/heads/master' &&
+      (github.event_name == 'workflow_dispatch' || github.event.schedule == '13 * * * *')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
