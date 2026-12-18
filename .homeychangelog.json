@@ -108,6 +108,6 @@
     "en": "Share light groups as one light and see which features each device can share. We've added fan speed, leak sensors, battery levels and more energy readings.\n\nWe've improved dimming and colors, added Cool and Auto for supported Tuya Local ACs, and fixed issues with Fahrenheit, curtains and updates after a restart.\n\nNew bridges get unique setup codes. Existing pairings stay in place. We've reduced logging and fixed an issue when unsharing devices during removal of the last controller."
   },
   "0.10.8": {
-    "en": "When you stop sharing a device and share it again, it keeps its Matter endpoint numbers. This helps Home Assistant keep custom entity IDs and automations working.\n\nYou can now share light groups as one light. We've added fan speed, leak sensors, battery levels and more energy readings. We've also improved dimming, colors and cooling, and fixed issues with Fahrenheit, curtains and updates after a restart.\n\nNew bridges get unique setup codes. Existing pairings stay in place."
+    "en": "Devices keep their Matter endpoint numbers when you share them again. This helps preserve custom entity IDs and automations in Home Assistant. Cancelling a timer no longer risks turning a light or socket off again.\n\nYou can now share light groups, fan speed, leak sensors, battery levels and more energy readings. We've improved dimming, colors, cooling, Fahrenheit support, curtains and updates after restarts.\n\nNew bridges get unique setup codes. Existing pairings stay in place."
   }
 }

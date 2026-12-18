@@ -12,6 +12,15 @@ await mkdir(artifacts, { recursive: true });
 await rm(join(artifacts, 'mutations.json'), { force: true });
 const mutations = [
   {
+    id: 'cancelled-lighting-tick',
+    mapping: 'socket',
+    suite: 'mapping-matter18.test.mjs',
+    from: 'get timedOnTimer() {',
+    to: 'get unusedTimedOnTimer() {',
+    testName: 'socket',
+    evidence: 'Cancelled timer sent an Off command',
+  },
+  {
     id: 'inactive-xy-overwrites-saturation',
     mapping: 'light-extended-color',
     suite: 'mapping-light-controls.test.mjs',

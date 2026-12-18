@@ -133,7 +133,9 @@ Missing features such as fan modes/oscillation, tariff/phase breakdowns, tamper 
 robot-vacuum controls remain follow-up work; they are not silently marked supported by an endpoint smoke test.
 Light/plug OnOff servers select Lighting explicitly, room AC selects DeadFrontBehavior, and
 Level Control selects OnOff and Lighting. The reliability and Matter 0.18 suites exercise timed
-lighting, scenes, XY commands, source rejections and existing controls. XY uses the SDK's wide-RGB
+lighting, scenes, XY commands, source rejections and existing controls. The timer regression
+queues a tick while the OnOff lock is held and checks cancellation, replacement, expiry and
+indefinite hold on a socket, a color light and a fallback switch. XY uses the SDK's wide-RGB
 conversion because Homey has no lamp gamut metadata; it does not claim physical color calibration.
 Electrical measurements support both AC and DC representation and retain Unknown power mode rather
 than guessing the source supply type.
@@ -200,7 +202,7 @@ The mutation command seeds defects in disposable source copies. Each detection r
 a test failure with the expected message. When a mutation names a test, that same failure
 must also match the test name. A matching title alone, a timeout or a syntax error cannot
 establish detection. Cases cover an unclassified attribute, a removed command contract,
-power scaling, lock polarity, fractional setpoints, a missing subscription callback, stale restored
+cancelled timer callbacks, power scaling, lock polarity, fractional setpoints, a missing subscription callback, stale restored
 state, inactive XY reports overwriting saturation, contradictory color modes, unknown booleans
 presented as known, inverted water alarms, and energy/battery/fan scaling. Logs and `mutations.json`
 stay in ignored artifacts. Run the unmodified public suite first to identify pre-existing failures.

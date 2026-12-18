@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { readFile } from 'node:fs/promises';
-import { DeviceTypeConformanceService } from '@matter/main';
+import { DeviceTypeConformanceService, Millis, Time } from '@matter/main';
 import { BridgeHarness } from './mappings/BridgeHarness.mjs';
 import { mappings } from './mappings/manifest.mjs';
 import { eventually } from './mappings/eventually.mjs';
@@ -262,6 +262,84 @@ test('lock state changes only after Homey confirms physical completion', { timeo
   await harness.restart();
   assert.equal(harness.endpoint(fixture.id), endpoint);
   assert.equal(await harness.read(endpoint, 'DoorLock', 'lockState'), 2);
+});
+
+test('queued lighting ticks cannot switch off a device or shorten a replacement countdown', { timeout: 30000 }, async (t) => {
+  const selected = mappings.filter((fixture) => {
+    return ['socket', 'light-extended-color', 'fallback'].includes(fixture.id);
+  });
+  const harness = await BridgeHarness.create(selected);
+  t.after(async () => { await harness.close(); });
+
+  // Drive the actual SDK callback while the OnOff transaction owns the lock.
+  // Keep the underlying timer out of the way without delaying any other timers.
+  const getPeriodicTimer = Time.getPeriodicTimer;
+  let tick;
+  t.mock.method(Time, 'getPeriodicTimer', (name, interval, callback) => {
+    if (name === 'Timed on') {
+      tick = callback;
+      return getPeriodicTimer(name, Millis(60000), callback);
+    }
+    return getPeriodicTimer(name, interval, callback);
+  });
+
+  for (const { id } of selected) {
+    await t.test(id, async () => {
+      const device = harness.devices[id];
+      const endpoint = harness.endpoint(id);
+      const [server] = harness.bridge.deviceEndpointInstances[id];
+      const timed = { onOffControl: { acceptOnlyWhenOn: false }, onTime: 1, offWaitTime: 0 };
+      tick = undefined;
+      await harness.invoke(endpoint, 'OnOff', 'onWithTimedOff', timed);
+      await harness.expectReport(endpoint, 'OnOff', 'onOff', true);
+      assert.equal(typeof tick, 'function');
+
+      // Queue the last tick behind an incoming Homey Off report.
+      const writes = device.writes.length;
+      await server.act(async (agent) => {
+        await agent.context.transaction.lock(agent.onOff);
+        device.emit('onoff', false);
+        await delay(0);
+        tick();
+      });
+      await harness.expectReport(endpoint, 'OnOff', 'onOff', false);
+      device.emit('onoff', true);
+      await harness.expectReport(endpoint, 'OnOff', 'onOff', true);
+      assert.equal(await harness.read(endpoint, 'OnOff', 'onTime'), 0);
+      assert.equal(device.writes.length, writes, 'Cancelled timer sent an Off command');
+
+      // A tick from the old run must not count against the new one.
+      await harness.invoke(endpoint, 'OnOff', 'onWithTimedOff', timed);
+      await server.act(async (agent) => {
+        await agent.context.transaction.lock(agent.onOff);
+        tick();
+        await agent.onOff.onWithTimedOff({ ...timed, onTime: 2 });
+      });
+      await harness.expectReport(endpoint, 'OnOff', 'onTime', 2);
+      assert.equal(await harness.read(endpoint, 'OnOff', 'onTime'), 2);
+      tick();
+      await harness.expectReport(endpoint, 'OnOff', 'onTime', 1);
+      assert.equal(await harness.read(endpoint, 'OnOff', 'onOff'), true);
+      tick();
+      await harness.expectReport(endpoint, 'OnOff', 'onOff', false);
+      assert.equal(await harness.read(endpoint, 'OnOff', 'onTime'), 0);
+      assert.deepEqual(device.writes.slice(writes), [
+        { capabilityId: 'onoff', value: true },
+        { capabilityId: 'onoff', value: true },
+        { capabilityId: 'onoff', value: false },
+      ]);
+
+      // The indefinite hold cancels a running countdown without switching off.
+      await harness.invoke(endpoint, 'OnOff', 'onWithTimedOff', timed);
+      await harness.write(endpoint, 'OnOff', 'onTime', 0xffff);
+      await harness.expectReport(endpoint, 'OnOff', 'onOff', true);
+      const heldWrites = device.writes.length;
+      tick();
+      assert.equal(await harness.read(endpoint, 'OnOff', 'onTime'), 0xffff);
+      assert.equal(device.writes.length, heldWrites);
+    });
+  }
+  assert.deepEqual(harness.errors, []);
 });
 
 test('lighting timers respect manual control and command rejection on every mapping', { timeout: 45000 }, async (t) => {

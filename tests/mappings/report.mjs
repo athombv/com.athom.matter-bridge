@@ -102,6 +102,7 @@ const phases = [
   '0.17.9 pairing, controller cache, groups and scenes survive the 0.18 upgrade',
   'lock commands retain Homey control while honoring the SDK operating-mode checks',
   'lock state changes only after Homey confirms physical completion',
+  'queued lighting ticks cannot switch off a device or shorten a replacement countdown',
   'lighting timers respect manual control and command rejection on every mapping',
   'dim-only light channels switch their own source and retain paired endpoints',
   'read-only fan speed still permits writable Off controls',
