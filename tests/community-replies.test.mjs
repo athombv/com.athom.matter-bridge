@@ -97,11 +97,27 @@ test('an incomplete page cannot advance past a missing reply or publish another 
 
 test('Slack resumes after an interrupted batch and uses only plain text for user content', async () => {
   const messages = [];
+  const pin = {
+    ts: '0',
+    bot_id: 'our-bot',
+    text: 'Matter Bridge',
+    blocks: [{ type: 'table', block_id: `matter-bridge.dashboard.1.2.${'a'.repeat(64)}.legacy` }],
+  };
   let interrupted = false;
 
   async function request(method, body) {
     if (method === 'auth.test') {
       return { bot_id: 'our-bot' };
+    }
+
+    if (method === 'pins.list') {
+      return { items: [{ message: pin }] };
+    }
+
+    if (method === 'chat.update') {
+      assert.equal(body.ts, pin.ts);
+      pin.blocks = body.blocks;
+      return { channel: body.channel, ts: pin.ts };
     }
 
     if (method === 'conversations.history') {
@@ -139,6 +155,7 @@ test('Slack resumes after an interrupted batch and uses only plain text for user
   assert.equal(message.unfurl_links, false);
 
   const after = await lastReply('channel', request);
+  assert.equal(after, initial + 1);
   const retry = await readReplies(after, forum(posts));
   assert.equal(retry.length, 1);
   await announceReplies(retry, 'channel', request);
