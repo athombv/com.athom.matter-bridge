@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { snapshot } from '../scripts/dashboard-data.mjs';
-import { announceIssue, refresh } from '../scripts/slack-dashboard.mjs';
+import { announceIssue, announceReplies, lastReply, refresh } from '../scripts/slack-dashboard.mjs';
 
 const id = 'com.athom.matter-bridge';
 const store = {
@@ -196,4 +196,87 @@ test('reject other repositories, pull requests, edits and invalid numbers before
   for (const event of events) {
     await assert.rejects(announceIssue(event, 'channel', assert.fail), /Expected an issue|Invalid issue number/);
   }
+});
+
+test('dashboard migrates progress once and preserves it when announcements disappear', async () => {
+  const { messages, pins, channel, request } = workspace();
+  await refresh(data, channel, request);
+  const [pin] = messages;
+  const initial = await lastReply(channel, request);
+  const legacy = pin.blocks[0].block_id.replace(`post-${initial}.`, '');
+  pin.blocks[0].block_id = legacy;
+  messages.push({
+    bot_id: 'bot',
+    blocks: [{ block_id: `matter-bridge.community.163644.${initial + 1}.legacy` }],
+  });
+
+  assert.equal(await refresh(data, channel, request), 'updated');
+  assert.equal(messages.length, 2);
+  messages.pop();
+
+  async function withoutHistory(method, body) {
+    assert.notEqual(method, 'conversations.history');
+    return await request(method, body);
+  }
+
+  assert.equal(await lastReply(channel, withoutHistory), initial + 1);
+  const changed = { ...data, issues: 8 };
+  assert.equal(await refresh(changed, channel, withoutHistory), 'updated');
+  assert.equal(await lastReply(channel, withoutHistory), initial + 1);
+
+  pins.clear();
+  assert.equal(await refresh(changed, channel, request), 'unchanged and pinned');
+  assert.equal(await lastReply(channel, withoutHistory), initial + 1);
+  assert.equal(messages.length, 1);
+});
+
+test('retry after Slack accepts a reply but the pin update fails never resends it', async () => {
+  const { messages, channel, request } = workspace();
+  await refresh(data, channel, request);
+  const initial = await lastReply(channel, request);
+  const replies = [{ id: initial + 1, number: 3, author: 'Author', preview: 'Hello' }];
+  const [pin] = messages;
+  const original = structuredClone(pin);
+
+  await assert.rejects(announceReplies(replies, channel, async (method, body) => {
+    if (method === 'chat.update') {
+      throw new Error('interrupted');
+    }
+
+    return await request(method, body);
+  }), /interrupted/);
+
+  assert.equal(messages.length, 2);
+  assert.equal(await lastReply(channel, request), initial);
+  assert.equal(await announceReplies(replies, channel, request), 0);
+  assert.equal(messages.length, 2);
+  assert.equal(await lastReply(channel, request), initial + 1);
+  assert.notEqual(pin.blocks[0].block_id, original.blocks[0].block_id);
+  original.blocks[0].block_id = pin.blocks[0].block_id;
+  assert.deepEqual(pin, original);
+  assert.equal(await refresh(data, channel, request), 'unchanged');
+
+  messages.pop();
+  assert.equal(await announceReplies(replies, channel, request), 0);
+  assert.equal(messages.length, 1);
+  const promoted = { ...data, stable: data.test, test: null };
+  await refresh(promoted, channel, request);
+  assert.match(messages[1].text, /is now on Stable/);
+  assert.equal(await lastReply(channel, request), initial + 1);
+});
+
+test('deleting the entire pin recovers the last surviving announcement without replaying it', async () => {
+  const { messages, pins, channel, request } = workspace();
+  await refresh(data, channel, request);
+  const id = (await lastReply(channel, request)) + 1;
+  const replies = [{ id, number: 3, author: 'Author', preview: 'Hello' }];
+  assert.equal(await announceReplies(replies, channel, request), 1);
+
+  pins.clear();
+  messages.shift();
+  messages[0].ts = 'older-announcement';
+  assert.equal(await refresh(data, channel, request), 'created and pinned');
+  assert.equal(await lastReply(channel, request), id);
+  assert.equal(await announceReplies(replies, channel, request), 0);
+  assert.equal(messages.length, 2);
 });

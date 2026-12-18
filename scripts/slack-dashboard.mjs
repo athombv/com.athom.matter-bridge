@@ -37,8 +37,8 @@ if (import.meta.main) {
       const result = await announceIssue(data, SLACK_CHANNEL, slack);
       console.log(`Issue announcement ${result}.`);
     } else if (command === '--community') {
-      await announceReplies(data, SLACK_CHANNEL, slack);
-      console.log(`Community replies announced: ${data.length}.`);
+      const count = await announceReplies(data, SLACK_CHANNEL, slack);
+      console.log(`Community replies announced: ${count}.`);
     } else {
       const result = await refresh(data, SLACK_CHANNEL, slack);
       console.log(`Dashboard ${result}.`);
@@ -46,51 +46,76 @@ if (import.meta.main) {
   }
 }
 
-// Slack history is newest first. Each successful post records its own progress,
-// so the next run can resume even if a later post in the batch failed.
 export async function lastReply(channel, request) {
-  const bot = await botId(request);
-  const latest = await findMessage(request, channel, bot, replyMarker);
-
-  if (!latest) {
-    return lastExistingPost;
-  }
-
-  const key = latest.blocks[0].block_id;
-  const id = Number(key.slice(replyMarker.length).split('.')[0]);
-
-  if (!Number.isSafeInteger(id) || id <= lastExistingPost) {
-    throw new Error('Invalid Community announcement marker.');
-  }
-
-  return id;
+  const state = await dashboardState(channel, request);
+  return state.postId;
 }
 
 export async function announceReplies(replies, channel, request) {
-  for (const [index, reply] of replies.entries()) {
+  if (!replies.length) {
+    return 0;
+  }
+
+  const { bot, previous, versionKey, postId } = await dashboardState(channel, request);
+
+  if (!previous) {
+    throw new Error('Refresh the missing dashboard before announcing replies.');
+  }
+
+  let progress = postId;
+  let sent = 0;
+
+  for (const reply of replies) {
     if (!Number.isSafeInteger(reply.id) || !Number.isSafeInteger(reply.number)) {
       throw new Error('Invalid Community reply.');
     }
 
-    const title = `Homey Community reply #${reply.number}`;
-    const heading = [
-      { type: 'text', text: '💬 ' },
-      { type: 'text', text: reply.author, style: { bold: true } },
-      { type: 'text', text: ' replied on ' },
-      { type: 'link', url: `${community}/${reply.number}`, text: `Homey Community · #${reply.number}` },
-    ];
-    const blocks = [{ type: 'rich_text', elements: [{ type: 'rich_text_section', elements: heading }] }];
-
-    if (reply.preview) {
-      blocks.push({ type: 'section', text: { type: 'plain_text', text: reply.preview, emoji: false } });
+    if (reply.id <= progress) {
+      continue;
     }
 
-    if (index > 0) {
-      await delay(1100);
+    // Only the first outstanding send could have succeeded just before a
+    // failed pin update. Acknowledge it without posting it a second time.
+    const key = `${replyMarker}${reply.id}.`;
+    let alreadySent = false;
+
+    if (progress === postId) {
+      const latest = await findMessage(request, channel, bot, replyMarker, previous.ts);
+      alreadySent = latest?.blocks[0].block_id.startsWith(key);
     }
 
-    await publish(request, channel, { text: title, blocks }, `${replyMarker}${reply.id}.`);
+    if (!alreadySent) {
+      if (sent > 0) {
+        await delay(1100);
+      }
+
+      await publish(request, channel, replyMessage(reply), key);
+      sent++;
+    }
+
+    const pin = { text: previous.text, blocks: structuredClone(previous.blocks) };
+    await publish(request, channel, pin, dashboardKey(versionKey, reply.id), previous.ts);
+    progress = reply.id;
   }
+
+  return sent;
+}
+
+function replyMessage(reply) {
+  const title = `Homey Community reply #${reply.number}`;
+  const heading = [
+    { type: 'text', text: '💬 ' },
+    { type: 'text', text: reply.author, style: { bold: true } },
+    { type: 'text', text: ' replied on ' },
+    { type: 'link', url: `${community}/${reply.number}`, text: `Homey Community · #${reply.number}` },
+  ];
+  const blocks = [{ type: 'rich_text', elements: [{ type: 'rich_text_section', elements: heading }] }];
+
+  if (reply.preview) {
+    blocks.push({ type: 'section', text: { type: 'plain_text', text: reply.preview, emoji: false } });
+  }
+
+  return { text: title, blocks };
 }
 
 export async function announceIssue(event, channel, request) {
@@ -152,7 +177,7 @@ async function botId(request) {
   return bot;
 }
 
-export async function refresh(data, channel, request) {
+async function dashboardState(channel, request) {
   const bot = await botId(request);
   const { items } = await request('pins.list', { channel });
   const matches = items.filter(({ message }) => {
@@ -165,9 +190,44 @@ export async function refresh(data, channel, request) {
 
   const pinned = matches[0]?.message;
   const previous = pinned ?? (await findMessage(request, channel, bot, marker));
+
+  // Preserve the original Store build IDs and content hash across reply updates.
+  const key = previous?.blocks[0].block_id;
+  const parts = key?.slice(marker.length).match(/^(\d+\.\d+\.[a-f0-9]{64}\.)(?:post-(\d+)\.)?[^.]+$/);
+
+  if (previous && !parts) {
+    throw new Error('Invalid dashboard marker.');
+  }
+
+  const versionKey = parts ? marker + parts[1] : undefined;
+  let postId;
+
+  if (parts?.[2]) {
+    postId = Number(parts[2]);
+  } else {
+    // Migrate an older dashboard or recover after the entire message was deleted.
+    const latest = await findMessage(request, channel, bot, replyMarker);
+    const replyKey = latest?.blocks[0].block_id;
+    postId = replyKey ? Number(replyKey.slice(replyMarker.length).split('.')[0]) : lastExistingPost;
+  }
+
+  if (!Number.isSafeInteger(postId) || postId < lastExistingPost) {
+    throw new Error('Invalid Community post ID in Slack.');
+  }
+
+  return { bot, pinned, previous, versionKey, postId };
+}
+
+function dashboardKey(versionKey, postId) {
+  return `${versionKey}post-${postId}.`;
+}
+
+export async function refresh(data, channel, request) {
+  const { bot, pinned, previous, postId } = await dashboardState(channel, request);
   const payload = dashboard(data);
   const hash = createHash('sha256').update(JSON.stringify(payload)).digest('hex');
-  const key = `${marker}${data.stable.id}.${data.test?.id ?? 0}.${hash}.`;
+  const versionKey = `${marker}${data.stable.id}.${data.test?.id ?? 0}.${hash}.`;
+  const key = dashboardKey(versionKey, postId);
   const priorKey = previous?.blocks[0].block_id;
   let ts = previous?.ts;
   let result = 'unchanged';
