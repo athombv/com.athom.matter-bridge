@@ -2,6 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { setTimeout as delay } from 'node:timers/promises';
 import { community, topicId } from './community-replies.mjs';
+import { replyPreview } from './reply-preview.mjs';
 
 const repo = 'https://github.com/athombv/com.athom.matter-bridge';
 const store = 'https://homey.app/en-us/app/com.athom.matter-bridge/';
@@ -80,7 +81,7 @@ export async function announceReplies(replies, channel, request) {
     let alreadySent = false;
 
     if (progress === postId) {
-      const latest = await findMessage(request, channel, bot, replyMarker, previous.ts);
+      const latest = await findMessage(request, channel, bot, replyMarker, { oldest: previous.ts });
       alreadySent = latest?.blocks[0].block_id.startsWith(key);
     }
 
@@ -119,10 +120,15 @@ function replyMessage(reply) {
 }
 
 export async function announceIssue(event, channel, request) {
-  const { issue } = event;
+  const { issue, comment } = event;
+  const isComment = event.action === 'created';
 
-  if (event.action !== 'opened' || event.repository?.full_name !== 'athombv/com.athom.matter-bridge') {
-    throw new Error('Expected an issue opened in the upstream repository.');
+  if (event.repository?.full_name !== 'athombv/com.athom.matter-bridge') {
+    throw new Error('Expected an issue from the upstream repository.');
+  }
+
+  if (!isComment && event.action !== 'opened') {
+    throw new Error('Expected an issue opening or a new comment.');
   }
 
   if (issue?.pull_request || !Number.isSafeInteger(issue?.number) || issue.number < 1) {
@@ -139,15 +145,55 @@ export async function announceIssue(event, channel, request) {
     throw new Error('Invalid issue date.');
   }
 
+  if (isComment) {
+    if (!Number.isSafeInteger(comment?.id) || comment.id < 1) {
+      throw new Error('Invalid comment ID.');
+    }
+
+    if (typeof comment.user?.login !== 'string' || !comment.user.login.trim()) {
+      throw new Error('Invalid comment author.');
+    }
+
+    if (typeof comment.body !== 'string') {
+      throw new Error('Invalid comment body.');
+    }
+  }
+
   const bot = await botId(request);
   const key = `matter-bridge.issue.${issue.number}.`;
   const oldest = Math.floor(created / 1000) - 60;
-  const sent = await findMessage(request, channel, bot, key, oldest);
+  const parent = await findMessage(request, channel, bot, key, { oldest });
 
-  if (sent) {
+  if (parent && !isComment) {
     return 'already posted';
   }
 
+  let parentTs = parent?.ts;
+
+  if (!parentTs) {
+    const label = isComment ? 'Issue' : 'New issue';
+    parentTs = await publish(request, channel, issueMessage(issue, label), key);
+  }
+
+  if (isComment) {
+    const commentKey = `matter-bridge.issue-comment.${issue.number}.${comment.id}.`;
+
+    if (parent) {
+      const sent = await findMessage(request, channel, bot, commentKey, { threadTs: parentTs });
+
+      if (sent) {
+        return 'already posted';
+      }
+    }
+
+    const payload = commentMessage(issue, comment, parentTs);
+    await publish(request, channel, payload, commentKey);
+  }
+
+  return 'posted';
+}
+
+function issueMessage(issue, label) {
   const url = `${repo}/issues/${issue.number}`;
   const author = issue.user?.login;
   const byline = typeof author === 'string' && /^[a-zA-Z0-9-]+(?:\[bot\])?$/.test(author)
@@ -156,15 +202,35 @@ export async function announceIssue(event, channel, request) {
   const title = issue.title.trim().slice(0, 512);
 
   // Only the canonical issue link and a validated login enter Slack markup.
-  const payload = {
-    text: `Matter Bridge · New GitHub issue #${issue.number}`,
+  return {
+    text: `Matter Bridge · ${label} #${issue.number}`,
     blocks: [
-      section(`🐛 *<${url}|New issue #${issue.number}>*${byline}`),
+      section(`🐛 *<${url}|${label} #${issue.number}>*${byline}`),
       { type: 'section', text: { type: 'plain_text', text: title, emoji: false } },
     ],
   };
-  await publish(request, channel, payload, key);
-  return 'posted';
+}
+
+function commentMessage(issue, comment, parentTs) {
+  const url = `${repo}/issues/${issue.number}#issuecomment-${comment.id}`;
+  const heading = [
+    { type: 'text', text: comment.user.login, style: { bold: true } },
+    { type: 'text', text: ' ' },
+    { type: 'link', url, text: `commented on #${issue.number}` },
+  ];
+  const blocks = [{ type: 'rich_text', elements: [{ type: 'rich_text_section', elements: heading }] }];
+  const preview = replyPreview(comment.body);
+
+  if (preview) {
+    blocks.push({ type: 'section', text: { type: 'plain_text', text: preview, emoji: false } });
+  }
+
+  return {
+    thread_ts: parentTs,
+    reply_broadcast: false,
+    text: `New GitHub comment on Matter Bridge issue #${issue.number}`,
+    blocks,
+  };
 }
 
 async function botId(request) {
@@ -264,7 +330,7 @@ async function announceChanges(data, previous, request, channel, bot) {
 
     // A previous attempt may have posted the release before the pin update failed.
     const release = `matter-bridge.release.${track}.${build.id}.`;
-    const sent = await findMessage(request, channel, bot, release, previous.ts);
+    const sent = await findMessage(request, channel, bot, release, { oldest: previous.ts });
 
     if (!sent) {
       await publish(request, channel, announcement(details, build), release);
@@ -272,11 +338,12 @@ async function announceChanges(data, previous, request, channel, bot) {
   }
 }
 
-async function findMessage(request, channel, bot, prefix, oldest) {
+async function findMessage(request, channel, bot, prefix, { oldest, threadTs } = {}) {
+  const method = threadTs ? 'conversations.replies' : 'conversations.history';
   let cursor = '';
 
   do {
-    const page = await request('conversations.history', { channel, cursor, oldest, limit: 100 });
+    const page = await request(method, { channel, cursor, oldest, ts: threadTs, limit: 100 });
     const match = page.messages.find((message) => {
       return message.bot_id === bot && message.blocks?.[0]?.block_id?.startsWith(prefix);
     });
@@ -441,7 +508,7 @@ function releaseNotes({ notes }) {
 
 async function slack(method, params) {
   const url = new URL(`https://slack.com/api/${method}`);
-  const read = method === 'pins.list' || method === 'conversations.history';
+  const read = ['pins.list', 'conversations.history', 'conversations.replies'].includes(method);
 
   if (read) {
     for (const [name, value] of Object.entries(params)) {
