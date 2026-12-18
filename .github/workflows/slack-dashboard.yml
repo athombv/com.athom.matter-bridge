@@ -6,7 +6,7 @@ on:
     - cron: '43 * * * *' # Dashboard only
   workflow_dispatch:
   issues:
-    types: [opened]
+    types: [opened, closed, reopened]
   issue_comment:
     types: [created]
 
@@ -45,12 +45,27 @@ jobs:
           SLACK_TOKEN: ${{ secrets.SLACK_HOMEY_GITHUB_APP }}
           SLACK_CHANNEL: ${{ secrets.SLACK_DASHBOARD_CHANNEL }}
         run: node scripts/slack-dashboard.mjs < "$RUNNER_TEMP/dashboard.json"
-      - name: Announce GitHub issues and thread their comments
+      - name: Read current issue details so delayed events cannot restore stale status
+        if: github.event_name == 'issues'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER" \
+            --jq '{number, title, state, created_at, user: {login: .user.login}, pull_request}' \
+            > "$RUNNER_TEMP/current-issue.json"
+      - name: Sync GitHub issue parents and thread their comments
         if: github.event_name == 'issues' || github.event_name == 'issue_comment'
         env:
           SLACK_TOKEN: ${{ secrets.SLACK_HOMEY_GITHUB_APP }}
           SLACK_CHANNEL: ${{ secrets.SLACK_DASHBOARD_CHANNEL }}
-        run: node scripts/slack-dashboard.mjs --issue < "$GITHUB_EVENT_PATH"
+        run: |
+          if [[ -f "$RUNNER_TEMP/current-issue.json" ]]; then
+            jq --slurpfile current "$RUNNER_TEMP/current-issue.json" '.issue = $current[0]' "$GITHUB_EVENT_PATH" \
+              | node scripts/slack-dashboard.mjs --issue
+          else
+            node scripts/slack-dashboard.mjs --issue < "$GITHUB_EVENT_PATH"
+          fi
 
   community:
     # Both jobs update the same pin. Keep polling if the Store lookup failed.
