@@ -332,7 +332,8 @@ device limits. Moving the lower control to 25 °C sets Homey to 26 °C and moves
 control to 27 °C. If a request changes both controls, the first changed control determines
 the target. The AC decides when to heat or cool. The displayed range does not describe
 the AC's physical switching thresholds. Devices with separate heating and cooling targets
-keep their independent controls.
+keep their independent controls. Tests cover a delayed mode confirmation, a power report arriving
+first and a controller writing both mode and temperature in one transaction.
 
 PM1 uses the numeric PM1 Concentration Measurement cluster in µg/m³. Voltage and current use
 Electrical Power Measurement in mV and mA. Wrong units, nonnumeric metadata and write-only metadata

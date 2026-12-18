@@ -235,3 +235,81 @@ test('standard thermostat modes take precedence and Gree controls reach Homey', 
   ]);
   assert.deepEqual(harness.errors, []);
 });
+
+test('Tuya AC keeps Auto controls apart while Homey mode confirmation is delayed', { timeout: 30000 }, async (t) => {
+  const fixture = structuredClone(tuya);
+  fixture.capabilities.onoff.value = true;
+  fixture.capabilities.target_temperature.value = 27;
+  const harness = await BridgeHarness.create([fixture]);
+  t.after(async () => { await harness.close(); });
+  const device = harness.devices.tuya;
+  const endpoint = harness.endpoint(device.id);
+  device.reportWrites = false;
+
+  await harness.write(endpoint, 'Thermostat', 'systemMode', 1);
+  assert.equal(await harness.read(endpoint, 'Thermostat', 'systemMode'), 1);
+  assert.equal(await harness.read(endpoint, 'Thermostat', 'occupiedHeatingSetpoint'), 2600);
+  await checkTargets(harness, endpoint, 2600, 2800);
+  device.emit('target_temperature', 25);
+  await checkTargets(harness, endpoint, 2400, 2600);
+  device.emit('onoff', true);
+  device.emit('measure_temperature', 24);
+  await harness.expectReport(endpoint, 'Thermostat', 'localTemperature', 2400);
+  assert.equal(await harness.read(endpoint, 'Thermostat', 'systemMode'), 1);
+  await checkTargets(harness, endpoint, 2400, 2600);
+  device.emit('ac_mode', 'auto');
+  await harness.write(endpoint, 'Thermostat', 'occupiedHeatingSetpoint', 2300);
+  device.emit('target_temperature', 24);
+  await checkTargets(harness, endpoint, 2300, 2500);
+  await harness.write(endpoint, 'Thermostat', 'systemMode', 3);
+  await checkTargets(harness, endpoint, 2400, 2400);
+  assert.deepEqual(device.writes, [
+    { capabilityId: 'ac_mode', value: 'auto' },
+    { capabilityId: 'target_temperature', value: 24 },
+    { capabilityId: 'ac_mode', value: 'cool' },
+  ]);
+  assert.deepEqual(harness.errors, []);
+});
+
+test('Tuya AC applies an explicit target sent in the same write as Auto', { timeout: 30000 }, async (t) => {
+  const fixture = structuredClone(tuya);
+  fixture.capabilities.onoff.value = true;
+  const harness = await BridgeHarness.create([fixture]);
+  t.after(async () => { await harness.close(); });
+  const device = harness.devices.tuya;
+  device.reportWrites = false;
+  const endpoint = harness.endpoint(device.id);
+  const cluster = BridgeHarness.cluster('Thermostat').Cluster;
+  const results = await harness.peer.interaction.write(Write(
+    Write.Attribute({ endpoint, cluster, attributes: 'systemMode', value: 1 }),
+    Write.Attribute({ endpoint, cluster, attributes: 'occupiedCoolingSetpoint', value: 2700 }),
+  ));
+  assert.deepEqual(results.map((result) => { return result.status; }), [0, 0]);
+  await checkTargets(harness, endpoint, 2500, 2700);
+  assert.deepEqual(device.writes, [
+    { capabilityId: 'ac_mode', value: 'auto' },
+    { capabilityId: 'target_temperature', value: 26 },
+  ]);
+  assert.deepEqual(harness.errors, []);
+});
+
+test('Tuya AC preserves Auto when power arrives before the mode report', { timeout: 30000 }, async (t) => {
+  const harness = await BridgeHarness.create([tuya]);
+  t.after(async () => { await harness.close(); });
+  const device = harness.devices.tuya;
+  device.reportWrites = false;
+  const endpoint = harness.endpoint(device.id);
+  await harness.write(endpoint, 'Thermostat', 'systemMode', 1);
+  device.emit('onoff', true);
+  await harness.expectReport(endpoint, 'OnOff', 'onOff', true);
+  assert.equal(await harness.read(endpoint, 'Thermostat', 'systemMode'), 1);
+  await checkTargets(harness, endpoint, 2200, 2400);
+  device.emit('ac_mode', 'heat');
+  await harness.expectReport(endpoint, 'Thermostat', 'systemMode', 4);
+  await checkTargets(harness, endpoint, 2300, 2300);
+  assert.deepEqual(device.writes, [
+    { capabilityId: 'ac_mode', value: 'auto' },
+    { capabilityId: 'onoff', value: true },
+  ]);
+  assert.deepEqual(harness.errors, []);
+});
