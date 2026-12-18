@@ -109,13 +109,14 @@ The re-sharing regression also asserts the first on/off and dim reads after recr
 ```sh
 npm run test:integration -- --scenario upgrade
 npm run test:integration -- --scenario home-assistant
+npm run test:integration -- --scenario home-assistant-reshare
 ```
 
 The upgrade test builds [the 0.9.2 release source](https://github.com/athombv/com.athom.matter-bridge/commit/23c30d576d70c06e6e0b1046565eb673b4d38cf6) and the candidate separately. The baseline commit must be in your local Git history. CI fetches full history for this job. The test pairs a controller with the baseline and shares a light, socket and thermostat. It installs the candidate over the existing app using the SHS developer installation API with settings retained. It checks the original fabric, bridge and device serials, endpoint numbers, selected devices, values, subscription updates and commands. This covers migration of stored app data. App Store delivery and signing are outside this test.
 
 A second test starts with a fresh, unpaired 0.9.2 installation. It upgrades with settings retained and checks that the QR and manual codes agree on a new passcode before the first pairing.
 
-The Home Assistant scenario packages every mapping in the [manifest](../tests/mappings/manifest.mjs) as a driver-backed fixture. It runs stock Home Assistant Core 2026.9.2 with Matter Server 1.6.2 inside the temporary SHS network. Docker provides Python and the Home Assistant dependencies. The runner installs the separate Matter Server lockfile in the run directory. No household installation, credentials or LAN pairing are needed.
+The `home-assistant` scenario packages every mapping in the [manifest](../tests/mappings/manifest.mjs) as a driver-backed fixture. It runs stock Home Assistant Core 2026.9.2 with Matter Server 1.6.2 inside the temporary SHS network. Docker provides Python and the Home Assistant dependencies. The runner installs the separate Matter Server lockfile in the run directory. No household installation, credentials or LAN pairing are needed.
 
 The scenario also adds a light group and virtual socket after commissioning.
 Driver-specific cases outside the manifest, such as Tuya Local's `ac_mode` adapter, have
@@ -136,7 +137,7 @@ Each run prints its directory under ignored `output/integration/`. It contains:
 - `image.log`: image pull output, including the registry digest.
 - `homey-shs.log`: complete timestamped SHS and app stdout/stderr, including startup.
 
-The `SHS Integration` GitHub workflow runs `smoke`, `fixtures`, `devices`, `reshare`, `power`, `restart`, `color-temperature`, `fahrenheit`, `roundtrip`, `mappings`, `upgrade` and `home-assistant` in separate fresh environments on relevant pull requests and manual dispatch, and uploads reports/logs even on failure. It uses the same runner and pulls `:latest` for each scenario, just like local testing. CI needs no secrets. Compare recorded image digests when comparing runs: a new release can change the backend between runs.
+The `SHS Integration` GitHub workflow runs `smoke`, `fixtures`, `devices`, `reshare`, `power`, `restart`, `color-temperature`, `fahrenheit`, `roundtrip`, `mappings`, `upgrade`, `home-assistant` and `home-assistant-reshare` in separate fresh environments on relevant pull requests and manual dispatch, and uploads reports/logs even on failure. It uses the same runner and pulls `:latest` for each scenario, just like local testing. CI needs no secrets. Compare recorded image digests when comparing runs: a new release can change the backend between runs.
 
 SHS logs may include failed cloud, weather, update and outbound-IP requests because the backend is deliberately offline. Test success is based on device and protocol assertions, not an empty error log. Logs and protocol artifacts may contain ephemeral test tokens or pairing codes; keep them in ignored output or short-lived CI artifacts.
 
@@ -183,6 +184,13 @@ npm run test:integration -- --scenario mappings
 - `power` verifies initial power conversion and a newly paired socket with an unknown reading, including live reports and an on/off command over the existing controller connection.
 - `mappings` creates one SDK fixture for each of the 83 mapping variants, imports them back into Homey, and checks every source capability and writable control.
 - `home-assistant` checks all mapping variants in stock Home Assistant, including wet and dry reports with an unknown battery alarm, plus Open, Close, Stop and the position slider on a curtain with both movement and position controls. It also exercises a native Homey virtual socket and a built-in group of four different dimmable lights.
+- `home-assistant-reshare` uses Home Assistant Core 2026.12.2 and Matter Server 1.6.2.
+  It creates automations for a renamed light entity, a socket with its default entity ID and
+  the light’s device ID. It also checks a state trigger on the renamed light. The test stops
+  sharing both devices, adds a virtual socket, restarts Matter Bridge and shares the original
+  devices again. It checks Home Assistant registry identities and the commands the original
+  automations send to the Homey drivers. See [controller observations](../tests/mappings/CONTROLLER-ISSUES.md)
+  for differences between Home Assistant versions.
 - `roundtrip` pairs the bridge into SHS itself, imports all 28 fixture devices plus the root bridge device, and exercises 28 source-report contracts and 17 command paths through Homey's native Matter importer. It also checks driver rejection/recovery, exclusion of imported devices from the sharing list, and control/report recovery with unchanged imported device IDs after an app restart.
 
 This is representative mapping coverage, not every combination or command. Every thermostat mode, all reverse command paths, restart restoration for the remaining device classes, and Matter reachability for unavailable devices still need dedicated scenarios. Fixture availability is currently asserted in Homey; do not infer bridge reachability coverage from it.

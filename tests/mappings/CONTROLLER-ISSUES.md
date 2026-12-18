@@ -1,5 +1,25 @@
 # Controller observations
 
+## Re-sharing a device in Home Assistant
+
+The [automation scenario](../../docs/integration-testing.md#upgrade-and-home-assistant-checks)
+uses Home Assistant Core 2026.12.2 with Matter Server 1.6.2. Run it against
+`--ref v0.10.7` to reproduce the loss of a custom light entity ID after unsharing,
+adding another device, restarting the bridge and sharing the original devices again.
+Both the action and the state trigger that referenced the renamed light stopped
+working. The default socket entity ID and the light's device ID happened to stay
+the same, so the two automations using those targets continued to work.
+
+Keeping the original Matter endpoint numbers restored both registry entries and
+all four automations on 2026.12.2. An ordinary upgrade can keep existing assignments
+but cannot recover numbers erased by an earlier release.
+
+On Core 2026.9.2, the Matter integration kept removed endpoint numbers in its
+discovery cache. When the same endpoints returned, the devices reappeared without
+entities. Reloading the Matter integration restored the original entities and
+actions in an isolated check. The 2026.12.2 test requires automatic rediscovery
+without a reload. The broader mapping checks still use 2026.9.2.
+
 ## Home Assistant bulk discovery with Matter Server 1.4.0
 
 This observation predates the [event ordering fix and the isolated 1.6.2 checks](../../docs/integration-testing.md#upgrade-and-home-assistant-checks).

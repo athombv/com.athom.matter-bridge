@@ -5,10 +5,14 @@ import { createWriteStream } from 'node:fs';
 import { appendFile, cp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { SHS_IMAGE } from './config.mjs';
+import { SHS_IMAGE, homeAssistantVersions, usesMappingProfiles } from './config.mjs';
 import { createSeed } from './seed.mjs';
 import { prepareFixtureApp } from './fixture-app.mjs';
 
+const scenarios = [
+  'smoke', 'reshare', 'fixtures', 'devices', 'power', 'restart', 'color-temperature',
+  'fahrenheit', 'roundtrip', 'mappings', 'upgrade', ...homeAssistantVersions.keys(),
+];
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const output = join(root, 'output/integration');
 const labFile = join(output, 'lab.json');
@@ -161,7 +165,7 @@ async function build(state, ref) {
 
   const log = join(state.directory, 'build.log');
   const fixtureDirectory = join(state.directory, 'fixture-source');
-  const allMappings = ['mappings', 'home-assistant'].includes(state.scenario);
+  const allMappings = usesMappingProfiles(state.scenario);
   await prepareFixtureApp(fixtureDirectory, allMappings ? mappingProfiles : undefined);
   await run('homey', ['app', 'build'], { cwd: fixtureDirectory, log, quiet: true });
   await run('tar', ['-czf', join(state.directory, 'fixtures.tar.gz'), '-C', join(fixtureDirectory, '.homeybuild'), '.'], { quiet: true });
@@ -225,13 +229,17 @@ async function testHomeAssistant(state) {
     '--storage-path', '/tmp/fabric', '--port', '15584', '--listen-address', '127.0.0.1',
     '--enable-test-net-dcl', '--disable-dashboard', '--log-level', 'warning'], { quiet: true });
 
-  const image = 'ghcr.io/home-assistant/home-assistant:2026.9.2';
+  const version = homeAssistantVersions.get(state.scenario);
+  const image = `ghcr.io/home-assistant/home-assistant:${version}`;
   await run('docker', ['pull', image], { log, timeout: 300000, quiet: true });
   await run('docker', ['run', '--rm', '--name', state.worker, ...network,
     '--volume', `${tests}:/probe:ro`, '--volume', `${state.directory}:/results`,
-    '--entrypoint', 'python', image, '-B', '-u', '/probe/test_bridge.py'], { log, timeout: 480000, quiet: true });
+    '--entrypoint', 'python', image, '-B', '-u', '/probe/test_bridge.py', state.scenario], { log, timeout: 480000, quiet: true });
   const result = JSON.parse(await readFile(join(state.directory, 'home-assistant.json'), 'utf8'));
-  console.log('Home Assistant checks', { ...result, services: result.services.length });
+  if (result.services) {
+    result.services = result.services.length;
+  }
+  console.log('Home Assistant checks', result);
 }
 
 async function exposeLab(state) {
@@ -262,7 +270,7 @@ async function main() {
     console.log('npm run shs -- availability <name> <true|false>');
     console.log('npm run shs -- reject <name> <capability> <true|false>');
     console.log('npm run shs -- commands <name>');
-    console.log('npm run test:integration -- [--scenario smoke|reshare|fixtures|devices|power|restart|color-temperature|fahrenheit|roundtrip|mappings|upgrade|home-assistant] [--ref <git-ref>]');
+    console.log(`npm run test:integration -- [--scenario ${scenarios.join('|')}] [--ref <git-ref>]`);
     console.log('up also accepts --ref. Test runs are fresh and always cleaned up; up retains a separate lab.');
     return;
   }
@@ -310,7 +318,7 @@ async function main() {
     }
   }
 
-  if (!['smoke', 'reshare', 'fixtures', 'devices', 'power', 'restart', 'color-temperature', 'fahrenheit', 'roundtrip', 'mappings', 'upgrade', 'home-assistant'].includes(scenario)) {
+  if (!scenarios.includes(scenario)) {
     throw new Error(`Unknown scenario: ${scenario}`);
   }
 
@@ -352,7 +360,7 @@ async function main() {
       await writeFile(labFile, `${JSON.stringify(state, null, 2)}\n`);
       retained = true;
       console.log(`Lab ready at ${state.url}; driver-backed fixture devices are shared`);
-    } else if (scenario === 'home-assistant') {
+    } else if (homeAssistantVersions.has(scenario)) {
       await testHomeAssistant(state);
     } else {
       console.log(`Running ${scenario} integration scenario…`);
@@ -386,7 +394,7 @@ async function main() {
     if (!retained) {
       try {
         await cleanup(state);
-        if (scenario === 'home-assistant') {
+        if (homeAssistantVersions.has(scenario)) {
           await rm(join(state.directory, 'server'), { recursive: true, force: true });
         }
       } catch (error) {

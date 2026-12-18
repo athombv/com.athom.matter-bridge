@@ -135,7 +135,60 @@ test('independent light channels route full capability IDs and retain identity a
     assert.equal(listeners.size, 0);
   }
   await harness.bridge.enableDevice(device.id);
+  assert.equal(harness.bridge.deviceEndpoints[device.id].number, parent);
+  assert.equal(harness.endpoint(device.id), main);
+  assert.equal(harness.endpoint(device.id, 'channel:left:main'), left);
+  assert.equal(harness.endpoint(device.id, 'channel:right:main'), right);
+  assert.equal(harness.endpoint(device.id, 'channel:probe:measure_temperature'), probe);
   device.emit('dim.left', 1);
   await harness.expectReport(harness.endpoint(device.id, 'channel:left:main'), 'LevelControl', 'currentLevel', 254);
+  assert.deepEqual(harness.errors, []);
+});
+
+test('re-sharing after another device and a restart preserves both thermostat channels', { timeout: 30000 }, async (t) => {
+  const harness = await BridgeHarness.create([{
+    id: 'zones', class: 'thermostat', capabilities: {
+      target_temperature: writable(20),
+      'target_temperature.water': writable(40),
+    },
+  }]);
+  t.after(async () => { await harness.close(); });
+  const device = harness.devices.zones;
+  const parent = harness.bridge.deviceEndpoints.zones.number;
+  const heating = harness.endpoint(device.id);
+  const water = harness.endpoint(device.id, 'channel:water:main');
+  const serial = await harness.read(parent, 'BridgedDeviceBasicInformation', 'serialNumber');
+
+  await harness.bridge.disableDevice(device.id);
+  const other = new SimulatedDevice({ id: 'other', class: 'socket', capabilities: { onoff: writable(false) } });
+  harness.devices.other = other;
+  await harness.bridge.enableDevice(other.id);
+  const socket = harness.endpoint(other.id);
+  await harness.restart();
+  assert.equal(harness.bridge.deviceEndpoints.zones, undefined);
+  assert.equal(harness.endpoint(other.id), socket);
+
+  device.name = 'Renamed while unshared';
+  device.emit('target_temperature.water', 43);
+  device.capabilitiesObj['target_temperature.water'].title = 'Warm water';
+  device.capabilitiesObj['target_temperature.extra'] = writable(18);
+  device.capabilitiesObj = Object.fromEntries(Object.entries(device.capabilitiesObj).reverse());
+  device.capabilities = Object.keys(device.capabilitiesObj);
+  await harness.bridge.enableDevice(device.id);
+  assert.equal(harness.bridge.deviceEndpoints.zones.number, parent);
+  assert.equal(harness.endpoint(device.id), heating);
+  assert.equal(harness.endpoint(device.id, 'channel:water:main'), water);
+  const extra = harness.endpoint(device.id, 'channel:extra:main');
+  assert.equal(new Set([parent, heating, water, socket, extra]).size, 5);
+  assert.equal(await harness.read(parent, 'BridgedDeviceBasicInformation', 'serialNumber'), serial);
+  assert.equal(await harness.read(parent, 'BridgedDeviceBasicInformation', 'nodeLabel'), device.name);
+  assert.equal(await harness.read(water, 'Thermostat', 'occupiedHeatingSetpoint'), 4300);
+  assert.deepEqual(device.writes, []);
+  device.emit('target_temperature.water', 44);
+  await harness.expectReport(water, 'Thermostat', 'occupiedHeatingSetpoint', 4400);
+  await harness.write(water, 'Thermostat', 'occupiedHeatingSetpoint', 4500);
+  assert.deepEqual(device.writes, [{ capabilityId: 'target_temperature.water', value: 45 }]);
+  assert.equal(await harness.read(heating, 'Thermostat', 'occupiedHeatingSetpoint'), 2000);
+  assert.deepEqual(other.writes, []);
   assert.deepEqual(harness.errors, []);
 });

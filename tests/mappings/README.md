@@ -360,6 +360,11 @@ own capability and must not treat the combined value as a channel reading.
 
 `mapping-channels.test.mjs` checks mixed channels, exact source writes, read-only rejection,
 measurement-only channels, unknown booleans, restart identity, re-enabling and subscription cleanup.
+It unshares a dual thermostat, adds a socket, restarts the bridge and re-shares the thermostat
+with renamed, reordered and added channels. Existing parent and child endpoint numbers must
+survive. The returning channels must publish current readings and accept writes on the original
+paths. `device-reshare.test.mjs` also checks that permanent Homey deletion clears stored endpoints
+even when the device was already unshared.
 The main manifest exercises all mapped sensor bases and representative controls with suffixes,
 including a mixed electrical device with multiple readings on each channel.
 `fan-policy-upgrade.json` contains only disposable synthetic pairing state produced by

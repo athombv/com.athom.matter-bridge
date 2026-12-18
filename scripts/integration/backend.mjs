@@ -1,5 +1,5 @@
 import { mappingProfiles } from './mapping-profiles.mjs';
-import { FIXTURE_APP_ID } from './config.mjs';
+import { FIXTURE_APP_ID, usesMappingProfiles } from './config.mjs';
 import standardProfiles from '../../tests/fixtures/homey-app/profiles.json' with { type: 'json' };
 import { HomeyClient } from '../../tests/integration/support/HomeyClient.mjs';
 
@@ -9,7 +9,7 @@ await homey.connect();
 
 switch (command) {
   case 'install': {
-    const profiles = ['mappings', 'home-assistant'].includes(args[0]) ? mappingProfiles : standardProfiles;
+    const profiles = usesMappingProfiles(args[0]) ? mappingProfiles : standardProfiles;
     await homey.install('/output/fixtures.tar.gz', { appId: FIXTURE_APP_ID, readyProperty: 'ready' });
     console.log('Installed fixture app is ready');
     for (const type of Object.keys(profiles)) {

@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import sys
 import tempfile
 from pathlib import Path
 
@@ -301,6 +302,105 @@ async def check_light_group(hass, exchange):
     print("Verified one Homey group, four bulbs, on/off, dimming and member reports")
 
 
+async def check_resharing(hass, cases, exchange):
+    registry = entity_registry.async_get(hass)
+    light = next(c for c in cases if c["id"] == "light-onoff")
+    socket = next(c for c in cases if c["id"] == "socket")
+    original = await single_entity(hass, light, "light")
+    switch = await single_entity(hass, socket, "switch")
+    custom = "light.reading_lamp"
+    registry.async_update_entity(original, new_entity_id=custom)
+    await until(lambda: hass.states.get(custom))
+    before = [registry.async_get(eid) for eid in (custom, switch)]
+
+    # Keep the original targets even if HA assigns a different ID on rediscovery.
+    targets = [
+        ("custom_entity", light, "light", {"entity_id": custom}),
+        ("default_entity", socket, "switch", {"entity_id": switch}),
+        ("device", light, "light", {"device_id": before[0].device_id}),
+    ]
+    automations = [
+        {
+            "alias": f"Original {name}",
+            "triggers": [],
+            "actions": [{"action": f"{domain}.turn_on", "target": target}],
+        }
+        for name, _, domain, target in targets
+    ]
+    automations.append({
+        "alias": "Reading lamp turned on",
+        "triggers": [{"trigger": "state", "entity_id": custom, "from": "off", "to": "on"}],
+        "actions": [{"event": "reading_lamp_detected"}],
+    })
+    config = Path(hass.config.path("automations.yaml"))
+    await hass.async_add_executor_job(config.write_text, json.dumps(automations))
+    await hass.services.async_call("automation", "reload", blocking=True)
+    assert len(hass.states.async_entity_ids("automation")) == len(automations)
+
+    async def exercise_targets():
+        results = {}
+        for name, case, domain, _ in targets:
+            key = case["id"]
+            assert not await exchange({"updates": {key: {"onoff": False}}})
+            eid = await single_entity(hass, case, domain)
+            await until(lambda: hass.states.get(eid) and hass.states.get(eid).state == "off")
+            await hass.services.async_call(
+                "automation", "trigger", {"entity_id": f"automation.original_{name}"}, blocking=True
+            )
+            # HA can accept a service call even when the target no longer exists.
+            commands = await exchange({"observe": [key]})
+            results[name] = commands == {key: [["onoff", True]]}
+            if results[name]:
+                await until(lambda: hass.states.get(eid).state == "on")
+
+        # Test a state trigger independently of actions that target the light.
+        assert not await exchange({"updates": {light["id"]: {"onoff": False}}})
+        current = await single_entity(hass, light, "light")
+        await until(lambda: hass.states.get(current).state == "off")
+        await hass.async_block_till_done()
+        detected = asyncio.Event()
+
+        async def record_trigger(event):
+            detected.set()
+
+        cancel = hass.bus.async_listen("reading_lamp_detected", record_trigger)
+        try:
+            assert not await exchange({"updates": {light["id"]: {"onoff": True}}})
+            await until(lambda: hass.states.get(current).state == "on")
+            await hass.async_block_till_done()
+            results["state_trigger"] = detected.is_set()
+        finally:
+            cancel()
+        return results
+
+    initial = await exercise_targets()
+    assert all(initial.values()), initial
+    for case in (light, socket):
+        await exchange({"share": {"id": case["id"], "enabled": False}})
+    await until(lambda: not entities(hass, [light, socket]))
+    await check_virtual_socket(hass, exchange)
+    await exchange({"restart": True})
+    for case in (light, socket):
+        await exchange({"share": {"id": case["id"], "enabled": True}})
+
+    await until(lambda: len(entities(hass, [light, socket])) == 2, 100)
+    restored = [
+        await single_entity(hass, light, "light"),
+        await single_entity(hass, socket, "switch"),
+    ]
+    after = [registry.async_get(eid) for eid in restored]
+    identities = {
+        field: [getattr(old, field) == getattr(new, field) for old, new in zip(before, after)]
+        for field in ("unique_id", "entity_id", "device_id", "id")
+    }
+    actions = await exercise_targets()
+    print("Registry identity after re-sharing", identities)
+    print("Original automations after re-sharing", actions)
+    assert all(all(matches) for matches in identities.values()), identities
+    assert actions == initial, actions
+    return {"identities": identities, "automations": actions}
+
+
 async def exercise(hass, client, node_id, cases, exchange):
     node = client.get_node(node_id)
     assert node.device_info.productName == "Homey Matter Bridge"
@@ -386,6 +486,11 @@ async def commission(hass, exchange):
     )
     try:
         await asyncio.sleep(4)
+        if sys.argv[1] == "home-assistant-reshare":
+            await until(lambda: len(entities(hass, cases)) == len(cases))
+            comparison = await check_resharing(hass, cases, exchange)
+            assert get_matter(hass).matter_client is client, "Re-sharing reloaded Matter"
+            return {"homeAssistant": __version__, "resharing": comparison}
         return await exercise(hass, client, data.node_id, cases, exchange)
     finally:
         await client.remove_node(data.node_id)
@@ -424,6 +529,7 @@ async def run(root):
 
 with tempfile.TemporaryDirectory() as directory:
     root = Path(directory)
+    (root / "automations.yaml").write_text("[]")
     (root / "configuration.yaml").write_text("""homeassistant:
   name: Test
   latitude: 0
@@ -432,6 +538,7 @@ with tempfile.TemporaryDirectory() as directory:
   time_zone: UTC
   unit_system: metric
   country: NL
+automation: !include automations.yaml
 http:
   server_host: 127.0.0.1
   server_port: 18934

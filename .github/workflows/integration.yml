@@ -18,7 +18,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        scenario: [smoke, fixtures, devices, reshare, power, restart, color-temperature, fahrenheit, roundtrip, mappings, upgrade, home-assistant]
+        scenario: [smoke, fixtures, devices, reshare, power, restart, color-temperature, fahrenheit, roundtrip, mappings, upgrade, home-assistant, home-assistant-reshare]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:

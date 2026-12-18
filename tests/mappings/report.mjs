@@ -79,6 +79,7 @@ const phases = [
   'removing custom speed preserves a paired fan on/off endpoint',
   'a secondary channel write preserves its Homey capability suffix',
   'independent light channels route full capability IDs and retain identity after restart',
+  're-sharing after another device and a restart preserves both thermostat channels',
   'saturation reports preserve hue without publishing inactive XY coordinates',
   'light feedback never echoes a dim command and explicit stops target the active mode',
   'energy and battery additions preserve existing socket endpoints and pairing',

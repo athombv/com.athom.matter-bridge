@@ -104,6 +104,16 @@ async function addVirtualSocket() {
 }
 
 async function handle(request) {
+  if (request.share) {
+    const device = sources.get(request.share.id);
+    await homey.share(device.id, request.share.enabled);
+    return {};
+  }
+  if (request.restart) {
+    await homey.stopBridge();
+    await homey.startBridge();
+    return {};
+  }
   if (request.createVirtualSocket) {
     return await addVirtualSocket();
   }

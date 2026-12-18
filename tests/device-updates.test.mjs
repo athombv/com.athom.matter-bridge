@@ -15,7 +15,9 @@ test('device-only updates initialize selected devices when ready and ignore subs
     enabledDeviceIds: new Set([device.id]),
   });
   t.mock.method(ServerNode, 'create', async () => {
-    return { add: async () => {}, start: async () => {}, close: async () => {} };
+    const store = { storeForEndpoint() { return { visit() {} }; } };
+    const env = { get() { return store; } };
+    return { env, add: async () => {}, start: async () => {}, close: async () => {} };
   });
   const endpoints = [];
   const initialized = [];
