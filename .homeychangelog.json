@@ -103,5 +103,8 @@
   },
   "0.10.6": {
     "en": "You can now share a Homey light group as one light. We've added support for fan speed, water leak sensors, battery levels and more energy readings. The Devices tab shows which features you can share with Matter.\n\nWe've improved dimming and colors, added Cool and Auto for supported Tuya Local air conditioners, and fixed issues with Fahrenheit, curtains and device updates after restarting the bridge.\n\nEach new bridge has its own setup code. Your pairings and shared devices stay in place."
+  },
+  "0.10.7": {
+    "en": "Share light groups as one light and see which features each device can share. We've added fan speed, leak sensors, battery levels and more energy readings.\n\nWe've improved dimming and colors, added Cool and Auto for supported Tuya Local ACs, and fixed issues with Fahrenheit, curtains and updates after a restart.\n\nNew bridges get unique setup codes. Existing pairings stay in place. We've reduced logging and fixed an issue when unsharing devices during removal of the last controller."
   }
 }
