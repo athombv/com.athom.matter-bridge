@@ -4,6 +4,11 @@ import { readFileSync } from 'node:fs';
 const repo = 'https://github.com/athombv/com.athom.matter-bridge';
 const store = 'https://homey.app/en-us/app/com.athom.matter-bridge/';
 const developer = 'https://tools.developer.homey.app/apps/app/com.athom.matter-bridge';
+const community = 'https://community.homey.app/t/163644';
+const sender = {
+  username: 'Matter Bridge',
+  icon_url: 'https://raw.githubusercontent.com/athombv/com.athom.matter-bridge/master/.github/assets/matter-bridge.png',
+};
 const channels = {
   stable: { name: 'Stable', url: store, icon: '🟢' },
   test: { name: 'Test', url: `${store}test/`, icon: '🟠' },
@@ -18,18 +23,77 @@ if (import.meta.main) {
   }
 
   const data = JSON.parse(readFileSync(0, 'utf8'));
-  const result = await refresh(data, SLACK_CHANNEL, slack);
 
-  console.log(`Dashboard ${result}.`);
+  if (process.argv[2] === '--issue') {
+    const result = await announceIssue(data, SLACK_CHANNEL, slack);
+    console.log(`Issue announcement ${result}.`);
+  } else {
+    const result = await refresh(data, SLACK_CHANNEL, slack);
+    console.log(`Dashboard ${result}.`);
+  }
 }
 
-export async function refresh(data, channel, request) {
+export async function announceIssue(event, channel, request) {
+  const { issue } = event;
+
+  if (event.action !== 'opened' || event.repository?.full_name !== 'athombv/com.athom.matter-bridge') {
+    throw new Error('Expected an issue opened in the upstream repository.');
+  }
+
+  if (issue?.pull_request || !Number.isSafeInteger(issue?.number) || issue.number < 1) {
+    throw new Error('Invalid issue number.');
+  }
+
+  if (typeof issue.title !== 'string' || !issue.title.trim()) {
+    throw new Error('Missing issue title.');
+  }
+
+  const created = Date.parse(issue.created_at);
+
+  if (!Number.isFinite(created)) {
+    throw new Error('Invalid issue date.');
+  }
+
+  const bot = await botId(request);
+  const key = `matter-bridge.issue.${issue.number}.`;
+  const oldest = Math.floor(created / 1000) - 60;
+  const sent = await findMessage(request, channel, bot, key, oldest);
+
+  if (sent) {
+    return 'already posted';
+  }
+
+  const url = `${repo}/issues/${issue.number}`;
+  const author = issue.user?.login;
+  const byline = typeof author === 'string' && /^[a-zA-Z0-9-]+(?:\[bot\])?$/.test(author)
+    ? `   ·   ${author}`
+    : '';
+  const title = issue.title.trim().slice(0, 512);
+
+  // Only the canonical issue link and a validated login enter Slack markup.
+  const payload = {
+    text: `Matter Bridge · New GitHub issue #${issue.number}`,
+    blocks: [
+      section(`🐛 *<${url}|New issue #${issue.number}>*${byline}`),
+      { type: 'section', text: { type: 'plain_text', text: title, emoji: false } },
+    ],
+  };
+  await publish(request, channel, payload, key);
+  return 'posted';
+}
+
+async function botId(request) {
   const { bot_id: bot } = await request('auth.test', {});
 
   if (!bot) {
     throw new Error('Expected a Slack bot.');
   }
 
+  return bot;
+}
+
+export async function refresh(data, channel, request) {
+  const bot = await botId(request);
   const { items } = await request('pins.list', { channel });
   const matches = items.filter(({ message }) => {
     return message?.bot_id === bot && message.blocks?.[0]?.block_id?.startsWith(marker);
@@ -112,7 +176,11 @@ async function findMessage(request, channel, bot, prefix, oldest) {
 async function publish(request, channel, payload, key, ts) {
   payload.blocks[0].block_id = key + randomUUID();
   const response = await request(ts ? 'chat.update' : 'chat.postMessage', {
-    channel, ts, ...payload, unfurl_links: false, unfurl_media: false,
+    channel,
+    ...(ts ? { ts } : sender),
+    ...payload,
+    unfurl_links: false,
+    unfurl_media: false,
   });
 
   if (response.channel !== channel || !response.ts || (ts && response.ts !== ts)) {
@@ -123,61 +191,121 @@ async function publish(request, channel, payload, key, ts) {
 }
 
 function dashboard(data) {
-  const versions = [];
+  const stats = [];
 
-  for (const [track, { icon, url, name }] of Object.entries(channels)) {
-    const build = data[track];
-
-    if (!build) {
-      versions.push(`${icon} *${name}*   No separate build`);
-      continue;
-    }
-
-    versions.push(`${icon} *${name}*   <${url}|v${build.version}>   ·   Build ${build.id}   ·   ${build.date}`);
+  if (data.issues) {
+    stats.push(`🐛 <${repo}/issues|${data.issues} open ${data.issues === 1 ? 'issue' : 'issues'}>`);
   }
 
-  versions.push(`🔵 *Master*   <${repo}/tree/master|v${data.master}>`);
-  const rating = data.rating ? `   ·   ${data.rating}/5` : '';
-  const stats = [
-    `<${repo}/issues|${data.issues} open issues>`,
-    `<${repo}/pulls|${data.pulls} open PRs>`,
-    `${data.stars} stars`,
-    `${data.reviews} reviews${rating}`,
-  ];
+  if (data.pulls) {
+    stats.push(`🔀 <${repo}/pulls|${data.pulls} open ${data.pulls === 1 ? 'PR' : 'PRs'}>`);
+  }
+
+  if (data.stars) {
+    stats.push(`⭐ <${repo}/stargazers|${data.stars} ${data.stars === 1 ? 'star' : 'stars'}>`);
+  }
+
+  if (data.reviews) {
+    const rating = data.rating ? ` · ${data.rating}/5` : '';
+    stats.push(`<${store}|${data.reviews} ${data.reviews === 1 ? 'review' : 'reviews'}${rating}>`);
+  }
+
   const links = [
+    `<${store}|App Store>`,
     `<${developer}|Developer Tools>`,
-    '<https://community.homey.app/t/163644|Community>',
+    `<${community}|Community>`,
     `<${repo}|GitHub>`,
     `<${repo}/actions|Actions>`,
     `<${repo}/releases|Releases>`,
   ];
-  const latest = data.test ?? data.stable;
-  const track = data.test ? 'test' : 'stable';
+  const blocks = [versionTable(data)];
+
+  if (stats.length) {
+    blocks.push(section(stats.join('     ')));
+  }
+
+  blocks.push({ type: 'context', elements: [{ type: 'mrkdwn', text: links.join('   ·   ') }] });
+
+  const test = data.test ? `v${data.test.version}` : 'no separate build';
 
   return {
-    text: `Matter Bridge · Stable v${data.stable.version} · Test ${data.test?.version ?? 'unavailable'} · Master v${data.master}`,
-    blocks: [
-      { type: 'header', text: { type: 'plain_text', text: 'Matter Bridge' } },
-      section(versions.join('\n')),
-      section(stats.join('   ·   ')),
-      { type: 'divider' },
-      section(`*Latest ${track} release   ·   v${latest.version}*`),
-      releaseNotes(latest),
-      { type: 'context', elements: [{ type: 'mrkdwn', text: links.join('   ·   ') }] },
-    ],
+    text: `Matter Bridge · Stable v${data.stable.version} · Test ${test} · Master v${data.master}`,
+    blocks,
   };
 }
 
-function announcement({ icon, name, url }, build) {
-  const title = `${icon} Matter Bridge v${build.version} is available on ${name}`;
+function versionTable(data) {
+  const rows = [['Channel', 'Version', 'Build', 'Published'].map(cell)];
+
+  for (const [track, { icon, url, name }] of Object.entries(channels)) {
+    const build = data[track];
+    const label = cell(`${icon} ${name}`);
+
+    if (!build) {
+      rows.push([label, cell('No separate build'), cell('—'), cell('—')]);
+      continue;
+    }
+
+    rows.push([
+      label,
+      linkCell(url, `v${build.version}`),
+      linkCell(`${developer}/build/${build.id}`, `#${build.id}`),
+      cell(publishedDate(build.date)),
+    ]);
+  }
+
+  rows.push([cell('🔵 Master'), linkCell(`${repo}/tree/master`, `v${data.master}`), cell('—'), cell('—')]);
+
+  return { type: 'table', rows };
+}
+
+function cell(text) {
+  return { type: 'raw_text', text };
+}
+
+function linkCell(url, text) {
+  const link = { type: 'link', url, text };
+
+  return { type: 'rich_text', elements: [{ type: 'rich_text_section', elements: [link] }] };
+}
+
+function publishedDate(date) {
+  if (date === new Date().toISOString().slice(0, 10)) {
+    return 'Today';
+  }
+
+  return new Date(date).toLocaleDateString('en-GB', {
+    day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC',
+  });
+}
+
+function announcement({ name, url }, build) {
+  const testing = name === 'Test';
+  const status = testing ? 'is available for testing' : 'is now on Stable';
+  const title = `${testing ? '🧪' : '🚀'} Matter Bridge v${build.version} ${status}`;
+  const install = testing ? 'Install test version' : 'Install stable version';
+  const details = `Build #${build.id}   ·   ${publishedDate(build.date)}`;
 
   return {
     text: title,
     blocks: [
-      section(`*${title}*   ·   <${url}|Install build ${build.id}>`),
+      section(`*${title}*`),
       releaseNotes(build),
+      {
+        type: 'actions',
+        elements: [
+          { ...button(install, url), style: 'primary' },
+          button('View releases', `${repo}/releases`),
+          button('Give feedback', community),
+        ],
+      },
+      { type: 'context', elements: [{ type: 'plain_text', text: details }] },
     ],
   };
+}
+
+function button(text, url) {
+  return { type: 'button', text: { type: 'plain_text', text }, url };
 }
 
 function section(text) {

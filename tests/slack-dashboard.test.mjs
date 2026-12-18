@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { snapshot } from '../scripts/dashboard-data.mjs';
-import { refresh } from '../scripts/slack-dashboard.mjs';
+import { announceIssue, refresh } from '../scripts/slack-dashboard.mjs';
 
 const id = 'com.athom.matter-bridge';
 const store = {
@@ -67,17 +67,25 @@ function workspace() {
   return { messages, pins, channel, request };
 }
 
-test('first refresh pins one snapshot, keeps notes plain and leaves unchanged pins alone', async () => {
+test('first refresh pins a compact table and leaves an unchanged pin alone', async () => {
   const { messages, pins, channel, request } = workspace();
   assert.equal(await refresh(data, channel, request), 'created and pinned');
   assert.equal(await refresh(data, channel, request), 'unchanged');
   assert.equal(messages.length, 1);
   assert.ok(pins.has(messages[0].ts));
 
-  const notes = messages[0].blocks.find((block) => {
-    return block.text?.text === store.testBuild.changelog.en;
-  });
-  assert.equal(notes.text.type, 'plain_text');
+  const [message] = messages;
+  const [table, stats, links] = message.blocks;
+  assert.equal(message.username, 'Matter Bridge');
+  assert.match(message.icon_url, /matter-bridge\.png$/);
+  assert.equal(table.type, 'table');
+  assert.equal(table.rows.length, 4);
+  assert.equal(table.rows[1][1].elements[0].elements[0].text, 'v1.0.0');
+  assert.equal(table.rows[2][2].elements[0].elements[0].text, '#2');
+  assert.match(table.rows[2][3].text, /1 Apr 2026|Today/);
+  assert.match(stats.text.text, /stargazers/);
+  assert.match(links.elements[0].text, /Community/);
+  assert.doesNotMatch(JSON.stringify(message), /Test build|0 reviews/);
   assert.match(JSON.stringify(messages[0]), /4 open issues/);
   assert.match(JSON.stringify(messages[0]), /2 open PRs/);
   assert.match(JSON.stringify(messages[0]), /v1\.2\.0/);
@@ -114,13 +122,19 @@ test('a new test and its stable promotion each get one announcement, even after 
 
   await refresh(data, channel, request);
   assert.equal(messages.length, 2);
-  assert.match(messages[1].text, /v1\.1\.0 is available on Test/);
+  assert.match(messages[1].text, /v1\.1\.0 is available for testing/);
+  const [, notes, actions] = messages[1].blocks;
+  assert.equal(notes.text.type, 'plain_text');
+  assert.equal(notes.text.text, store.testBuild.changelog.en);
+  assert.equal(actions.type, 'actions');
+  assert.match(actions.elements[0].url, /\/test\/$/);
+  assert.equal(actions.elements.length, 3);
 
   const promoted = { ...data, stable: data.test, test: null };
   await refresh(promoted, channel, request);
   await refresh(promoted, channel, request);
   assert.equal(messages.length, 3);
-  assert.match(messages[2].text, /v1\.1\.0 is available on Stable/);
+  assert.match(messages[2].text, /v1\.1\.0 is now on Stable/);
   assert.match(JSON.stringify(messages[0]), /No separate build/);
 });
 
@@ -134,4 +148,52 @@ test('inconsistent Store states and invalid versions are rejected before publish
   assert.throws(() => {
     snapshot(store, [], { ...github, object: { text: JSON.stringify({ id, version: '<!channel>' }) } });
   }, /Invalid app version/);
+});
+
+const opened = {
+  action: 'opened',
+  repository: { full_name: 'athombv/com.athom.matter-bridge' },
+  issue: {
+    number: 42,
+    created_at: '2026-03-01T10:00:00Z',
+    title: '<!channel> <https://example.com|view> *hello*',
+    body: 'Private diagnostic details',
+    user: { login: 'example-user' },
+  },
+};
+
+test('new issues link to GitHub once with untrusted titles in plain text and no body', async () => {
+  const { messages, pins, channel, request } = workspace();
+  assert.equal(await announceIssue(opened, channel, request), 'posted');
+  assert.equal(await announceIssue(opened, channel, request), 'already posted');
+  assert.equal(messages.length, 1);
+  assert.equal(pins.size, 0);
+
+  const [message] = messages;
+  const [heading, title] = message.blocks;
+  assert.equal(message.username, 'Matter Bridge');
+  assert.match(heading.text.text, /github\.com\/athombv\/com\.athom\.matter-bridge\/issues\/42\|New issue #42/);
+  assert.match(heading.text.text, /example-user/);
+  assert.equal(title.text.type, 'plain_text');
+  assert.equal(title.text.text, opened.issue.title);
+  assert.doesNotMatch(message.text, /<!channel>/);
+  assert.doesNotMatch(JSON.stringify(message), /Private diagnostic details/);
+  assert.equal(message.unfurl_links, false);
+
+  const another = { ...opened, issue: { ...opened.issue, number: 43 } };
+  assert.equal(await announceIssue(another, channel, request), 'posted');
+  assert.equal(messages.length, 2);
+});
+
+test('reject other repositories, pull requests, edits and invalid numbers before accessing Slack', async () => {
+  const events = [
+    { ...opened, repository: { full_name: 'fork/com.athom.matter-bridge' } },
+    { ...opened, issue: { ...opened.issue, pull_request: {} } },
+    { ...opened, action: 'edited' },
+    { ...opened, issue: { ...opened.issue, number: '42' } },
+  ];
+
+  for (const event of events) {
+    await assert.rejects(announceIssue(event, 'channel', assert.fail), /Expected an issue|Invalid issue number/);
+  }
 });
