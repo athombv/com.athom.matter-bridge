@@ -1,9 +1,11 @@
-name: Refresh Slack dashboard
+name: Matter Bridge Slack updates
 
 on:
   schedule:
     - cron: '13,43 * * * *'
   workflow_dispatch:
+  issues:
+    types: [opened]
 
 permissions:
   contents: read
@@ -11,7 +13,8 @@ permissions:
   pull-requests: read
 
 concurrency:
-  group: slack-dashboard
+  # A burst of new issues must not displace another issue or a pending refresh.
+  group: slack-dashboard-${{ github.event.issue.number || 'refresh' }}
   cancel-in-progress: false
 
 jobs:
@@ -27,11 +30,19 @@ jobs:
         with:
           node-version: 22.20.0
       - name: Read public Store and repository data
+        if: github.event_name != 'issues'
         env:
           GH_TOKEN: ${{ github.token }}
         run: node scripts/dashboard-data.mjs > "$RUNNER_TEMP/dashboard.json"
       - name: Refresh the pin and announce Store changes
+        if: github.event_name != 'issues'
         env:
           SLACK_TOKEN: ${{ secrets.SLACK_HOMEY_GITHUB_APP }}
           SLACK_CHANNEL: ${{ secrets.SLACK_DASHBOARD_CHANNEL }}
         run: node scripts/slack-dashboard.mjs < "$RUNNER_TEMP/dashboard.json"
+      - name: Announce the newly opened issue
+        if: github.event_name == 'issues'
+        env:
+          SLACK_TOKEN: ${{ secrets.SLACK_HOMEY_GITHUB_APP }}
+          SLACK_CHANNEL: ${{ secrets.SLACK_DASHBOARD_CHANNEL }}
+        run: node scripts/slack-dashboard.mjs --issue < "$GITHUB_EVENT_PATH"
