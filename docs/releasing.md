@@ -90,4 +90,7 @@ and the commit behind the tag.
   workflow checks it before promotion. It refuses to move an existing tag,
   downgrade a stable release or republish a superseded Store build.
 
-This workflow only changes GitHub. It never uploads an app or switches Store channels.
+Publishing on GitHub also requests an immediate [Slack dashboard refresh](../.github/workflows/slack-dashboard.yml).
+Previews skip this step. The dashboard announces each new Store build once per
+channel and still checks the Store twice an hour. If the refresh fails, rerun
+the Slack workflow. The release workflow never uploads an app or switches Store channels.

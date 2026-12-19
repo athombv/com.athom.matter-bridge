@@ -5,6 +5,10 @@ on:
     - cron: '13 * * * *' # Dashboard and Community
     - cron: '43 * * * *' # Dashboard only
   workflow_dispatch:
+  repository_dispatch:
+    types: [matter-bridge-released]
+  release:
+    types: [published, released]
   issues:
     types: [opened, closed, reopened, edited, deleted, transferred]
 
@@ -20,12 +24,16 @@ concurrency:
 
 jobs:
   refresh:
-    if: github.repository == 'athombv/com.athom.matter-bridge' && github.ref == 'refs/heads/master'
+    if: >-
+      github.repository == 'athombv/com.athom.matter-bridge' &&
+      (github.ref == 'refs/heads/master' || github.event_name == 'release')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
+          # Release events point at a tag. Always run the dashboard code from master.
+          ref: refs/heads/master
           persist-credentials: false
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
