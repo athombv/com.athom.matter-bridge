@@ -131,3 +131,23 @@ test('the Devices tab offers light groups independently of their members', async
     return [id, isSelected, support.canShare];
   }), [['chandelier', true, true], ['bulb', false, true], ['button', false, false]]);
 });
+
+test('the device API distinguishes an unreadable power channel from an unreported one', async () => {
+  const app = createApp();
+  const device = {
+    id: 'remote', name: 'Remote', class: 'other', flags: [],
+    capabilitiesObj: {
+      onoff: { title: 'Power', value: null, getable: true },
+      'onoff.aux': { title: 'Aux', value: null, getable: false, setable: true },
+    },
+    async getZone() { return null; },
+  };
+  app.api = { devices: { async getDevices() { return { remote: device }; } } };
+
+  const [entry] = await app.onAPIGetDevices();
+  assert.deepEqual(entry.support, {
+    canShare: true,
+    supportedCapabilities: [{ id: 'onoff', title: 'Power' }],
+    unsupportedCapabilities: [{ id: 'onoff.aux', title: 'Aux', writeOnly: true }],
+  });
+});

@@ -249,6 +249,13 @@ The support classifier is checked against actual source subscriptions for every 
 Incomplete hue/saturation metadata retains basic light control and is shown as unshared color
 capabilities; the bridge does not advertise an unusable Color Control cluster.
 
+An explicit `getable: false` on Homey's `onoff` rules out a stateful Matter switch,
+even if Homey has cached a value. The bridge skips that capability on its own channel.
+It keeps readable sibling switches, measurements and independent controls. A dimmer
+can still derive on/off from brightness. A metered socket keeps its power reading on
+the existing main endpoint. See `tests/mapping-write-only-power.test.mjs`.
+A null reading alone does not establish that a switch is write-only.
+
 Matter occupancy, Boolean State, OnOff and smoke alarm fields cannot encode an unknown boolean.
 For these mapped capabilities, null or non-boolean readings normally retain the last attribute value and
 set the bridged parent's Reachable attribute to false. This applies to the **whole bridged device**,
