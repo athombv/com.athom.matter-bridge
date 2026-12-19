@@ -68,6 +68,8 @@ const phases = [
   'Tuya AC keeps Auto controls apart while Homey mode confirmation is delayed',
   'Tuya AC applies an explicit target sent in the same write as Auto',
   'Tuya AC preserves Auto when power arrives before the mode report',
+  'Tuya AC keeps Auto active when mode is reported before power',
+  'Tuya AC rolls back power and mode together when starting fails',
   'Tuya Local AC exposes cooling and auto and uses its separate power switch',
   'Tuya AC syncs Auto from either side and restores it after power cycling',
   'Tuya AC links both Auto controls to one target across reports and restart',

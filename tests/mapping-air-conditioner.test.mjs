@@ -313,3 +313,65 @@ test('Tuya AC preserves Auto when power arrives before the mode report', { timeo
   ]);
   assert.deepEqual(harness.errors, []);
 });
+
+test('Tuya AC keeps Auto active when mode is reported before power', { timeout: 30000 }, async (t) => {
+  const fixture = structuredClone(tuya);
+  fixture.capabilities.target_temperature.value = 26;
+  const harness = await BridgeHarness.create([fixture]);
+  t.after(async () => { await harness.close(); });
+  const device = harness.devices.tuya;
+  const endpoint = harness.endpoint(device.id);
+  device.reportWrites = false;
+
+  await harness.write(endpoint, 'Thermostat', 'systemMode', 1);
+  device.emit('ac_mode', 'auto');
+  device.emit('target_temperature', 26);
+  device.emit('measure_temperature', 23.5);
+  await harness.expectReport(endpoint, 'Thermostat', 'localTemperature', 2350);
+  assert.equal(await harness.read(endpoint, 'Thermostat', 'systemMode'), 1);
+  assert.equal(await harness.read(endpoint, 'OnOff', 'onOff'), true);
+  await checkTargets(harness, endpoint, 2500, 2700);
+
+  await harness.write(endpoint, 'Thermostat', 'occupiedHeatingSetpoint', 2200);
+  device.emit('target_temperature', 23);
+  device.emit('onoff', true);
+  await checkTargets(harness, endpoint, 2200, 2400);
+  assert.deepEqual(device.writes, [
+    { capabilityId: 'ac_mode', value: 'auto' },
+    { capabilityId: 'onoff', value: true },
+    { capabilityId: 'target_temperature', value: 23 },
+  ]);
+  device.emit('onoff', false);
+  await harness.expectReport(endpoint, 'Thermostat', 'systemMode', 0);
+  await harness.expectReport(endpoint, 'OnOff', 'onOff', false);
+  assert.deepEqual(harness.errors, []);
+});
+
+test('Tuya AC rolls back power and mode together when starting fails', { timeout: 30000 }, async (t) => {
+  const harness = await BridgeHarness.create([tuya]);
+  t.after(async () => { await harness.close(); });
+  const device = harness.devices.tuya;
+  const endpoint = harness.endpoint(device.id);
+  const write = device.setCapabilityValue.bind(device);
+  device.setCapabilityValue = async (command) => {
+    if (command.capabilityId === 'onoff') {
+      throw new Error('AC rejected power on');
+    }
+    await write(command);
+  };
+
+  await assert.rejects(harness.write(endpoint, 'Thermostat', 'systemMode', 1));
+  assert.equal(await harness.read(endpoint, 'OnOff', 'onOff'), false);
+  assert.equal(await harness.read(endpoint, 'Thermostat', 'systemMode'), 0);
+  assert.deepEqual(device.writes, [{ capabilityId: 'ac_mode', value: 'auto' }]);
+
+  // A remembered mode alone does not power on the AC.
+  device.emit('ac_mode', 'cool');
+  device.emit('onoff', true);
+  await harness.expectReport(endpoint, 'Thermostat', 'systemMode', 3);
+  device.emit('ac_mode', 'auto');
+  await harness.expectReport(endpoint, 'Thermostat', 'systemMode', 1);
+  await checkTargets(harness, endpoint, 2200, 2400);
+  assert.equal(device.attempts, 1);
+  assert.deepEqual(harness.errors, []);
+});

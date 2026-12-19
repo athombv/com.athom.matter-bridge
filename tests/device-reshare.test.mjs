@@ -161,3 +161,49 @@ test('sharing a device again restores Homey updates without duplicate listeners'
     });
   }
 });
+
+test('unsharing waits for a Homey report already writing to Matter', { timeout: 15000 }, async (t) => {
+  const harness = await BridgeHarness.create([{
+    id: 'light', class: 'light', capabilities: { onoff: { value: false }, dim: { value: 0.5 } },
+  }]);
+  t.after(async () => { await harness.close(); });
+  const { bridge, devices: { light } } = harness;
+  const number = harness.endpoint(light.id);
+
+  // Let the listener enter Endpoint.set, then unshare before its transaction finishes.
+  light.emit('onoff', true);
+  await bridge.disableDevice(light.id);
+  assert.deepEqual(harness.errors, []);
+  assert.equal(light.listeners.get('onoff').size, 0);
+
+  light.emit('onoff', false);
+  await bridge.enableDevice(light.id);
+  assert.equal(harness.endpoint(light.id), number);
+  assert.equal(await harness.read(number, 'OnOff', 'onOff'), false);
+  light.emit('onoff', true);
+  await harness.expectReport(number, 'OnOff', 'onOff', true);
+  assert.equal(await harness.read(number, 'OnOff', 'onOff'), true);
+  assert.deepEqual(light.writes, []);
+  assert.deepEqual(harness.errors, []);
+});
+
+test('a report during subscription sees an initialized endpoint when re-sharing', { timeout: 15000 }, async (t) => {
+  const harness = await BridgeHarness.create([{
+    id: 'light', class: 'light', capabilities: { onoff: { value: false } },
+  }]);
+  t.after(async () => { await harness.close(); });
+  const { bridge, devices: { light } } = harness;
+  await bridge.disableDevice(light.id);
+
+  const subscribe = light.makeCapabilityInstance.bind(light);
+  light.makeCapabilityInstance = (id, listener) => {
+    const handle = subscribe(id, listener);
+    light.emit(id, true);
+    return handle;
+  };
+
+  await bridge.enableDevice(light.id);
+  assert.equal(await harness.read(harness.endpoint(light.id), 'OnOff', 'onOff'), true);
+  assert.deepEqual(harness.errors, []);
+  assert.deepEqual(light.writes, []);
+});

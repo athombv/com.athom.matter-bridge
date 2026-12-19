@@ -109,5 +109,8 @@
   },
   "0.10.8": {
     "en": "Devices keep their Matter endpoint numbers when you share them again. This helps preserve custom entity IDs and automations in Home Assistant. Cancelling a timer no longer risks turning a light or socket off again.\n\nYou can now share light groups, fan speed, leak sensors, battery levels and more energy readings. We've improved dimming, colors, cooling, Fahrenheit support, curtains and updates after restarts.\n\nNew bridges get unique setup codes. Existing pairings stay in place."
+  },
+  "0.10.9": {
+    "en": "Fixed a timing issue when you stop sharing a device while it sends an update. Tuya Local air conditioners now keep power and mode in sync when Homey reports the mode first.\n\nDevices keep their Matter endpoint numbers when shared again. We've also fixed cancelled timers, dimming, colors, Fahrenheit and curtains.\n\nYou can now share light groups, fan speed, leak sensors, battery levels and more energy readings. New bridges get unique setup codes. Existing pairings stay in place."
   }
 }
