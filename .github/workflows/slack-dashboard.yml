@@ -2,29 +2,23 @@ name: Matter Bridge Slack updates
 
 on:
   schedule:
-    - cron: '13 * * * *' # Dashboard and Community
-    - cron: '43 * * * *' # Dashboard only
+    - cron: '13,43 * * * *'
   workflow_dispatch:
   issues:
-    types: [opened, closed, reopened]
-  issue_comment:
-    types: [created]
+    types: [opened, closed, reopened, edited, deleted, transferred]
 
 permissions:
   contents: read
   issues: read
-  pull-requests: read
 
+# Read the current list and update the one shared pin in order. Retain pending openings.
 concurrency:
-  # Serialize each issue's posts without replacing earlier pending comments.
-  group: slack-dashboard-${{ github.event.issue.number || 'refresh' }}
+  group: slack-dashboard-refresh
   queue: max
 
 jobs:
   refresh:
-    if: >-
-      github.repository == 'athombv/com.athom.matter-bridge' &&
-      github.ref == 'refs/heads/master' && !github.event.issue.pull_request
+    if: github.repository == 'athombv/com.athom.matter-bridge' && github.ref == 'refs/heads/master'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -34,66 +28,26 @@ jobs:
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: 22.20.0
-      - name: Read public Store and repository data
-        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+      - name: Announce only newly opened issues
+        if: github.event_name == 'issues' && github.event.action == 'opened'
+        env:
+          SLACK_TOKEN: ${{ secrets.SLACK_HOMEY_GITHUB_APP }}
+          SLACK_CHANNEL: ${{ secrets.SLACK_DASHBOARD_CHANNEL }}
+        run: node scripts/slack-dashboard.mjs --issue < "$GITHUB_EVENT_PATH"
+      - name: Read open issues from GitHub
         env:
           GH_TOKEN: ${{ github.token }}
-        run: node scripts/dashboard-data.mjs > "$RUNNER_TEMP/dashboard.json"
-      - name: Refresh the pin and announce Store changes
-        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
-        env:
-          SLACK_TOKEN: ${{ secrets.SLACK_HOMEY_GITHUB_APP }}
-          SLACK_CHANNEL: ${{ secrets.SLACK_DASHBOARD_CHANNEL }}
-        run: node scripts/slack-dashboard.mjs < "$RUNNER_TEMP/dashboard.json"
-      - name: Read current issue details so delayed events cannot restore stale status
-        if: github.event_name == 'issues'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          ISSUE_NUMBER: ${{ github.event.issue.number }}
         run: |
-          gh api "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER" \
-            --jq '{number, title, state, created_at, user: {login: .user.login}, pull_request}' \
-            > "$RUNNER_TEMP/current-issue.json"
-      - name: Sync GitHub issue parents and thread their comments
-        if: github.event_name == 'issues' || github.event_name == 'issue_comment'
+          gh api graphql -f query='{
+            repository(owner: "athombv", name: "com.athom.matter-bridge") {
+              issues(first: 50, states: OPEN, orderBy: {field: CREATED_AT, direction: DESC}) {
+                totalCount
+                nodes { number title createdAt comments { totalCount } }
+              }
+            }
+          }' --jq '.data.repository.issues' > "$RUNNER_TEMP/issues.json"
+      - name: Update the pinned overview
         env:
           SLACK_TOKEN: ${{ secrets.SLACK_HOMEY_GITHUB_APP }}
           SLACK_CHANNEL: ${{ secrets.SLACK_DASHBOARD_CHANNEL }}
-        run: |
-          if [[ -f "$RUNNER_TEMP/current-issue.json" ]]; then
-            jq --slurpfile current "$RUNNER_TEMP/current-issue.json" '.issue = $current[0]' "$GITHUB_EVENT_PATH" \
-              | node scripts/slack-dashboard.mjs --issue
-          else
-            node scripts/slack-dashboard.mjs --issue < "$GITHUB_EVENT_PATH"
-          fi
-
-  community:
-    # Both jobs update the same pin. Keep polling if the Store lookup failed.
-    needs: refresh
-    if: >-
-      !cancelled() && github.repository == 'athombv/com.athom.matter-bridge' &&
-      github.ref == 'refs/heads/master' &&
-      (github.event_name == 'workflow_dispatch' || github.event.schedule == '13 * * * *')
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
-        with:
-          node-version: 22.20.0
-      - name: Read Community progress from the dashboard pin
-        env:
-          SLACK_TOKEN: ${{ secrets.SLACK_HOMEY_GITHUB_APP }}
-          SLACK_CHANNEL: ${{ secrets.SLACK_DASHBOARD_CHANNEL }}
-        run: node scripts/slack-dashboard.mjs --last-reply > "$RUNNER_TEMP/last-reply"
-      - name: Read new public replies
-        run: node scripts/community-replies.mjs < "$RUNNER_TEMP/last-reply" > "$RUNNER_TEMP/replies.json"
-      - name: Announce Community replies
-        env:
-          SLACK_TOKEN: ${{ secrets.SLACK_HOMEY_GITHUB_APP }}
-          SLACK_CHANNEL: ${{ secrets.SLACK_DASHBOARD_CHANNEL }}
-        run: node scripts/slack-dashboard.mjs --community < "$RUNNER_TEMP/replies.json"
+        run: node scripts/slack-dashboard.mjs < "$RUNNER_TEMP/issues.json"
