@@ -6,17 +6,27 @@ const app = 'com.athom.matter-bridge';
 const store = `https://apps-api.athom.com/api/v1/app/${app}`;
 
 if (import.meta.main) {
-  const [data, reviews, github] = await Promise.all([
-    readStore(store),
-    readStore(`${store}/review`),
-    readRepository(),
-  ]);
+  const [data, github] = await Promise.all([readStore(), readRepository()]);
+  const result = snapshot(data, github);
+  const release = result.test ?? result.stable;
 
-  console.log(JSON.stringify(snapshot(data, reviews, github)));
+  if (release.commit) {
+    // A CI outage must not suppress a Store announcement.
+    try {
+      const path = `repos/athombv/${app}/actions/workflows/homey-app-validate.yml/runs`;
+      const { stdout } = await run('gh', ['api', `${path}?event=push&head_sha=${release.commit}&per_page=1`], { timeout: 20000 });
+      const [check] = JSON.parse(stdout).workflow_runs;
+      result.validation = validationFor(release, check);
+    } catch {
+      console.warn('::warning::Could not read validation for the published build.');
+    }
+  }
+
+  console.log(JSON.stringify(result));
 }
 
-async function readStore(url) {
-  const response = await fetch(url, { redirect: 'error', signal: AbortSignal.timeout(20000) });
+async function readStore() {
+  const response = await fetch(store, { redirect: 'error', signal: AbortSignal.timeout(20000) });
 
   if (!response.ok) {
     throw new Error(`Store request failed with HTTP ${response.status}.`);
@@ -28,12 +38,25 @@ async function readStore(url) {
 async function readRepository() {
   const query = `{
     repository(owner: "athombv", name: "${app}") {
-      issues(first: 50, states: OPEN, orderBy: {field: CREATED_AT, direction: DESC}) {
+      issues(first: 50, states: OPEN, orderBy: {field: UPDATED_AT, direction: DESC}) {
         totalCount
-        nodes { number title createdAt comments { totalCount } }
+        nodes {
+          number title createdAt
+          comments(last: 1) { nodes { createdAt } }
+          labels(first: 50) { nodes { name } }
+        }
       }
-      pullRequests(states: OPEN) { totalCount }
-      stargazerCount
+      pullRequests(first: 10, states: OPEN, orderBy: {field: UPDATED_AT, direction: DESC}) {
+        totalCount
+        nodes { number title isDraft }
+      }
+      recentPulls: pullRequests(first: 50, orderBy: {field: CREATED_AT, direction: DESC}) {
+        totalCount
+        nodes { number title isDraft state createdAt authorAssociation author { __typename login } }
+      }
+      releases(first: 50, orderBy: {field: CREATED_AT, direction: DESC}) {
+        nodes { tagName tagCommit { oid } description isDraft isPrerelease }
+      }
       object(expression: "master:app.json") { ... on Blob { text } }
     }
   }`;
@@ -42,36 +65,67 @@ async function readRepository() {
   return JSON.parse(stdout).data.repository;
 }
 
-export function snapshot(data, reviews, github) {
+export function snapshot(data, github) {
   const manifest = JSON.parse(github.object.text);
 
   if (data.id !== app || manifest.id !== app) {
     throw new Error('Unexpected app identity.');
   }
 
-  if (!Array.isArray(reviews)) {
-    throw new Error('Missing Store reviews.');
-  }
+  // Label changes also move GitHub's updatedAt. Use the actual discussion instead.
+  const issues = {
+    totalCount: github.issues.totalCount,
+    nodes: github.issues.nodes.map(({ number, title, createdAt, comments, labels }) => {
+      const activity = comments.nodes[0]?.createdAt ?? createdAt;
+      return { number, title, activity, labels: labels.nodes };
+    }),
+  };
+  validateList(issues, 50, 'issue');
+  issues.nodes.sort((a, b) => {
+    return Date.parse(b.activity) - Date.parse(a.activity);
+  });
+  validateList(github.pullRequests, 10, 'pull request');
+  validateList(github.recentPulls, 50, 'pull request');
 
-  const counts = [github.issues.totalCount, github.pullRequests.totalCount, github.stargazerCount];
+  // Include closed PRs so a later reopen cannot look like a new contribution.
+  const recentPulls = github.recentPulls.nodes.toSorted((a, b) => {
+    return a.number - b.number;
+  });
 
-  if (!counts.every(Number.isSafeInteger)) {
-    throw new Error('Missing GitHub statistics.');
-  }
+  const releases = github.releases.nodes.filter((release) => {
+    return !release.isDraft && /^v\d+\.\d+\.\d+$/.test(release.tagName) && /^[a-f0-9]{40}$/.test(release.tagCommit?.oid);
+  });
 
   return {
-    stable: build(data.liveBuild, 'live', data.liveVersion),
-    test: data.testBuild == null && !data.testVersion ? null : build(data.testBuild, 'test', data.testVersion),
+    stable: build(data.liveBuild, 'live', data.liveVersion, releases),
+    test: data.testBuild == null && !data.testVersion ? null : build(data.testBuild, 'test', data.testVersion, releases),
     master: version(manifest.version),
-    issues: github.issues,
-    pulls: github.pullRequests.totalCount,
-    stars: github.stargazerCount,
-    reviews: reviews.length,
-    rating: Number.isFinite(data.rating) ? data.rating.toFixed(1) : null,
+    issues,
+    pulls: github.pullRequests,
+    recentPulls,
   };
 }
 
-function build(value, state, expectedVersion) {
+function validateList({ totalCount, nodes }, limit, kind) {
+  if (!Number.isSafeInteger(totalCount) || totalCount < 0 || nodes?.length !== Math.min(totalCount, limit)) {
+    throw new Error(`Incomplete ${kind} list.`);
+  }
+
+  for (const item of nodes) {
+    if (!Number.isSafeInteger(item.number) || item.number < 1 || typeof item.title !== 'string' || !item.title.trim()) {
+      throw new Error(`Invalid ${kind}.`);
+    }
+
+    if (kind === 'issue' && (!Number.isFinite(Date.parse(item.activity)) || !Array.isArray(item.labels))) {
+      throw new Error('Incomplete issue details.');
+    }
+    if (kind === 'pull request' && typeof item.isDraft !== 'boolean') {
+      throw new Error('Incomplete pull request details.');
+    }
+  }
+}
+
+function build(value, state, expectedVersion, releases) {
   if (value?.state !== state || value.version !== expectedVersion) {
     throw new Error(`Inconsistent ${state} Store build.`);
   }
@@ -82,8 +136,44 @@ function build(value, state, expectedVersion) {
 
   const date = new Date(value.stateChangedAt).toISOString().slice(0, 10);
   const notes = value.changelog?.en?.trim() || 'No release notes available.';
+  const result = { id: value.id, version: version(value.version), date, notes };
 
-  return { id: value.id, version: version(value.version), date, notes };
+  // A version string alone cannot identify the uploaded commit.
+  const current = releases.find((release) => {
+    return release.tagName === `v${value.version}` && release.description?.split(/\r?\n/).includes(`Homey build ${value.id}`);
+  });
+  if (!current) {
+    return result;
+  }
+
+  result.commit = current.tagCommit.oid;
+  let previousId = 0;
+  for (const release of releases) {
+    if (state === 'live' && release.isPrerelease) {
+      continue;
+    }
+
+    const id = Number(release.description?.match(/^Homey build (\d+)$/m)?.[1]);
+    if (id > previousId && id < value.id) {
+      previousId = id;
+      result.previousTag = release.tagName;
+    }
+  }
+
+  return result;
+}
+
+export function validationFor(release, check) {
+  if (!release.commit || check?.head_sha !== release.commit || !Number.isSafeInteger(check.id) || check.id < 1) {
+    return null;
+  }
+
+  const conclusion = check.conclusion ?? check.status;
+  const status = {
+    success: 'Passed', failure: 'Failed', cancelled: 'Cancelled', timed_out: 'Timed out',
+    queued: 'Queued', in_progress: 'Running', skipped: 'Skipped',
+  }[conclusion];
+  return { id: check.id, status: status ?? 'Unknown' };
 }
 
 function version(value) {

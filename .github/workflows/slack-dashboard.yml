@@ -10,9 +10,18 @@ on:
   release:
     types: [published, released]
   issues:
-    types: [opened, closed, reopened, edited, deleted, transferred]
+    types: [opened, closed, reopened, edited, deleted, transferred, labeled, unlabeled]
+  issue_comment:
+    types: [created]
+  push:
+    branches: [master]
+  # PR validation only wakes up the dashboard. Read PRs from GitHub on master.
+  workflow_run:
+    workflows: [Validate Homey App, Update Homey App Version, Publish Homey App, Sync GitHub release with Homey]
+    types: [requested, completed]
 
 permissions:
+  actions: read
   contents: read
   issues: read
   pull-requests: read
@@ -26,6 +35,10 @@ jobs:
   refresh:
     if: >-
       github.repository == 'athombv/com.athom.matter-bridge' &&
+      (github.event_name != 'issue_comment' || !github.event.issue.pull_request) &&
+      (github.event_name != 'workflow_run' ||
+       (github.event.workflow_run.name == 'Validate Homey App' && github.event.action == 'requested' && github.event.workflow_run.event == 'pull_request') ||
+       (github.event.workflow_run.name != 'Validate Homey App' && github.event.workflow_run.conclusion == 'failure')) &&
       (github.ref == 'refs/heads/master' || github.event_name == 'release')
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -38,17 +51,20 @@ jobs:
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: 22.20.0
-      - name: Announce only newly opened issues
-        if: github.event_name == 'issues' && github.event.action == 'opened'
+      - name: Announce issue openings, reporter replies and failed releases
+        if: >-
+          github.event_name == 'issue_comment' ||
+          (github.event_name == 'workflow_run' && github.event.action == 'completed') ||
+          (github.event_name == 'issues' && github.event.action == 'opened')
         env:
           SLACK_TOKEN: ${{ secrets.SLACK_HOMEY_GITHUB_APP }}
           SLACK_CHANNEL: ${{ secrets.SLACK_DASHBOARD_CHANNEL }}
-        run: node scripts/slack-dashboard.mjs --issue < "$GITHUB_EVENT_PATH"
+        run: node scripts/slack-dashboard.mjs --github < "$GITHUB_EVENT_PATH"
       - name: Read public Store and repository data
         env:
           GH_TOKEN: ${{ github.token }}
         run: node scripts/dashboard-data.mjs > "$RUNNER_TEMP/dashboard.json"
-      - name: Refresh the topic, tabs and pin and announce Store changes
+      - name: Refresh the topic, tabs and pin and announce Store changes and external PRs
         env:
           SLACK_TOKEN: ${{ secrets.SLACK_HOMEY_GITHUB_APP }}
           SLACK_CHANNEL: ${{ secrets.SLACK_DASHBOARD_CHANNEL }}
