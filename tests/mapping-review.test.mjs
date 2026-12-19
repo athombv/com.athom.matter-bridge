@@ -331,3 +331,73 @@ test('unsharing during the last controller reset removes the endpoint and permit
   assert.deepEqual(socket.writes, []);
   assert.deepEqual(harness.errors, []);
 });
+
+test('a device becoming ready during startup is initialized exactly once', { timeout: 30000 }, async (t) => {
+  class StartupBridge extends MatterBridgeServer {
+    async __initEndpoint(device) {
+      if (device.id === 'second') {
+        const first = await this.api.devices.getDevice({ id: 'first' });
+        first.ready = true;
+        this.api.devices.emit('device.update', first);
+      }
+      await super.__initEndpoint(device);
+    }
+  }
+
+  const socket = { class: 'socket', capabilities: { onoff: { value: false, setable: true } } };
+  const harness = await BridgeHarness.create([
+    { ...socket, id: 'first', ready: false }, { ...socket, id: 'second' },
+  ], { serverClass: StartupBridge });
+  t.after(async () => { await harness.close(); });
+  const parent = harness.bridge.deviceEndpoints.first.number;
+  assert.equal(await harness.read(parent, 'BridgedDeviceBasicInformation', 'reachable'), true);
+  const first = harness.devices.first;
+  assert.equal(first.listeners.get('onoff').size, 1);
+  assert.deepEqual(first.writes, []);
+  first.emit('onoff', true);
+  await harness.expectReport(harness.endpoint(first.id), 'OnOff', 'onOff', true);
+  assert.deepEqual(harness.errors, []);
+});
+
+test('a completed close that reports an error still allows immediate re-sharing', { timeout: 30000 }, async (t) => {
+  const harness = await BridgeHarness.create([{
+    id: 'socket', class: 'socket', capabilities: { onoff: { value: false, setable: true } },
+  }]);
+  t.after(async () => { await harness.close(); });
+  const { bridge } = harness;
+  const parent = bridge.deviceEndpoints.socket;
+  const child = harness.endpoint('socket');
+  const close = parent.close.bind(parent);
+  parent.close = async () => {
+    await close();
+    throw new Error('Teardown reported an error after removal');
+  };
+  await bridge.disableDevice('socket');
+  await bridge.enableDevice('socket');
+  assert.equal(bridge.deviceEndpoints.socket.number, parent.number);
+  assert.equal(harness.endpoint('socket'), child);
+  assert.equal(harness.devices.socket.listeners.get('onoff').size, 1);
+  await harness.invoke(child, 'OnOff', 'on', {});
+  await harness.expectReport(child, 'OnOff', 'onOff', true);
+});
+
+test('an unfinished close keeps the selection available for retry', { timeout: 30000 }, async (t) => {
+  const harness = await BridgeHarness.create([{
+    id: 'socket', class: 'socket', capabilities: { onoff: { value: false, setable: true } },
+  }]);
+  t.after(async () => { await harness.close(); });
+  const { bridge } = harness;
+  const parent = bridge.deviceEndpoints.socket;
+  const close = parent.close.bind(parent);
+  parent.close = async () => {
+    throw new Error('Close interrupted before destruction');
+  };
+  await assert.rejects(bridge.disableDevice('socket'), /Failed to clean up/);
+  assert.equal(bridge.enabledDeviceIds.has('socket'), true);
+  assert.equal(bridge.deviceEndpoints.socket, parent);
+
+  parent.close = close;
+  await bridge.disableDevice('socket');
+  assert.equal(bridge.enabledDeviceIds.has('socket'), false);
+  assert.equal(bridge.deviceEndpoints.socket, undefined);
+});

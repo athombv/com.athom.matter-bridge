@@ -112,5 +112,8 @@
   },
   "0.10.9": {
     "en": "Fixed a timing issue when you stop sharing a device while it sends an update. Tuya Local air conditioners now keep power and mode in sync when Homey reports the mode first.\n\nDevices keep their Matter endpoint numbers when shared again. We've also fixed cancelled timers, dimming, colors, Fahrenheit and curtains.\n\nYou can now share light groups, fan speed, leak sensors, battery levels and more energy readings. New bridges get unique setup codes. Existing pairings stay in place."
+  },
+  "0.10.10": {
+    "en": "Lights stay off when a brightness or color command should be ignored. Fixed devices missing after startup, extra switches on multi-channel devices and errors when sharing a device again.\n\nDevices keep their Matter endpoint numbers when shared again. We've improved timers, dimming, air conditioners, Fahrenheit support and curtains.\n\nYou can now share light groups, fan speed, leak sensors, battery levels and more energy readings. Existing pairings stay in place."
   }
 }

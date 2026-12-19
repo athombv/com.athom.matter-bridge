@@ -192,3 +192,33 @@ test('re-sharing after another device and a restart preserves both thermostat ch
   assert.deepEqual(other.writes, []);
   assert.deepEqual(harness.errors, []);
 });
+
+test('aggregate power does not create an extra switch alongside independent channels', { timeout: 30000 }, async (t) => {
+  const fixtures = ['socket', 'light'].map((type) => {
+    return {
+      id: type, class: type,
+      capabilities: { measure_power: { value: 15 }, 'onoff.one': writable(true), 'onoff.two': writable(false) },
+    };
+  });
+  const harness = await BridgeHarness.create(fixtures);
+  t.after(async () => { await harness.close(); });
+
+  for (const { id } of fixtures) {
+    const switches = [];
+    for (const endpoint of harness.bridge.deviceEndpointInstances[id]) {
+      const clusters = await harness.read(endpoint.number, 'Descriptor', 'serverList');
+      if (clusters.includes(BridgeHarness.cluster('OnOff').Cluster.id)) {
+        switches.push(endpoint.id);
+      }
+    }
+    assert.deepEqual(switches.sort(), ['channel:one:main', 'channel:two:main']);
+    const energy = harness.endpoint(id, 'energy');
+    assert.equal(await harness.read(energy, 'ElectricalPowerMeasurement', 'activePower'), 15000);
+    harness.devices[id].emit('measure_power', 7);
+    await harness.expectReport(energy, 'ElectricalPowerMeasurement', 'activePower', 7000);
+    const second = harness.endpoint(id, 'channel:two:main');
+    await harness.invoke(second, 'OnOff', 'on', {});
+    await harness.expectReport(second, 'OnOff', 'onOff', true);
+    assert.deepEqual(harness.devices[id].writes, [{ capabilityId: 'onoff.two', value: true }]);
+  }
+});

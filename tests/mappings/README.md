@@ -315,6 +315,9 @@ level transition. Source drivers remain responsible for executing the requested 
 commands still fail at the Matter boundary. Mutation checks independently break the range and
 duration conversion.
 
+Direct brightness and color commands respect the Matter ExecuteIfOff option.
+An explicit override allows a color change without an additional Homey power command.
+The WithOnOff brightness variant can still turn on a light.
 
 ### Official capabilities and independent channels
 
@@ -347,7 +350,7 @@ change the exact Matter assertions.
 
 For implemented bases, matching suffixes form independent channels: `onoff.secondary` and
 `dim.secondary` control the same light channel, with writes sent to their full original capability IDs.
-Measurement-only channels do not inherit unrelated light/thermostat controls. Unsuffixed endpoints
+Measurement-only channels, including aggregate readings without a suffix, do not add switch controls. Unsuffixed endpoints
 keep their existing IDs; added channels use stable IDs derived from the complete suffix. No phase,
 app-specific semantics or conversion is inferred from a suffix. Sub-capabilities retain the same
 class, feature and capability-combination requirements as their base mappings.
