@@ -357,3 +357,105 @@ test('deleting the entire pin recovers the last surviving announcement without r
   assert.equal(await announceReplies(replies, channel, request), 0);
   assert.equal(messages.length, 2);
 });
+
+const tabs = { overview: 'FOVERVIEW', issues: 'FISSUES' };
+
+function channelWorkspace() {
+  const slack = workspace();
+  const topics = [];
+  const edits = [];
+  let topic = ':large_green_circle: Stable 1.0.0   ·   :large_orange_circle: Test 1.1.0   ·   :large_blue_circle: Master 1.2.0';
+
+  async function request(method, body) {
+    switch (method) {
+      case 'conversations.info':
+        return { channel: { topic: { value: topic } } };
+      case 'conversations.setTopic':
+        topic = body.topic;
+        topics.push(topic);
+        return {};
+      case 'canvases.edit': {
+        const [change] = body.changes;
+        assert.equal(change.operation, 'replace');
+        assert.equal(change.document_content.type, 'markdown');
+        edits.push({ id: body.canvas_id, content: change.document_content.markdown });
+        return {};
+      }
+      default:
+        return await slack.request(method, body);
+    }
+  }
+
+  return { ...slack, request, topics, edits };
+}
+
+test('syncs existing tabs independently and only posts a topic change for a different version', async () => {
+  const { channel, request, topics, edits, messages } = channelWorkspace();
+  await refresh(data, channel, request);
+  await refresh(data, channel, request, tabs);
+  assert.equal(await refresh(data, channel, request, tabs), 'unchanged');
+  assert.equal(topics.length, 0);
+  assert.equal(edits.length, 2);
+  assert.equal(edits[0].id, tabs.overview);
+  assert.match(edits[0].content, /Test release notes · v1\.1\.0/);
+  assert.match(edits[0].content, /2 open PRs/);
+  assert.doesNotMatch(edits[0].content, /<!channel>/);
+  assert.equal(edits[1].id, tabs.issues);
+  assert.match(edits[1].content, /issues\/42\)/);
+  assert.doesNotMatch(edits[1].content, /<!channel>/);
+
+  const changed = { ...issue, title: 'A | B\n![](@U123) <@U123> [click](https://example.org)' };
+  const edited = { ...data, issues: { totalCount: 1, nodes: [changed] } };
+  await refresh(edited, channel, request, tabs);
+  assert.equal(edits.length, 3);
+  assert.equal(edits[2].id, tabs.issues);
+  assert.doesNotMatch(edits[2].content, /A \||!\[\]|<@|\[click\]\(https:\/\/example/);
+
+  await refresh({ ...edited, master: '2.0.0' }, channel, request, tabs);
+  assert.equal(edits.length, 4);
+  assert.equal(edits[3].id, tabs.overview);
+  assert.deepEqual(topics, ['🟢 Stable 1.0.0   ·   🟠 Test 1.1.0   ·   🔵 Master 2.0.0']);
+  assert.equal(messages.length, 1);
+});
+
+test('a failed tab retries independently while the pin, alerts and Community progress keep working', async () => {
+  const { channel, request, topics, edits, messages } = channelWorkspace();
+  const initial = await lastReply(channel, request);
+  const empty = { ...data, issues: { totalCount: 0, nodes: [] }, test: null };
+  await assert.rejects(refresh(empty, channel, async (method, body) => {
+    if (method === 'canvases.edit' && body.canvas_id === tabs.issues) {
+      throw new Error('unavailable');
+    }
+
+    return await request(method, body);
+  }, tabs), AggregateError);
+  assert.equal(messages.length, 1);
+  assert.match(messages[0].text, /0 open issues/);
+  assert.match(edits[0].content, /Stable release notes/);
+  assert.match(topics[0], /Test —/);
+  const reply = { id: initial + 1, number: 3, author: 'Author', preview: 'Hello' };
+  await announceReplies([reply], channel, request);
+  await refresh(empty, channel, request, tabs);
+  assert.equal(await lastReply(channel, request), initial + 1);
+  assert.equal(topics.length, 1);
+  assert.equal(edits.length, 2);
+  assert.equal(edits[1].id, tabs.issues);
+  assert.match(edits[1].content, /0 open issues/);
+  assert.equal(messages.length, 2);
+});
+
+test('pending Slack approval leaves the pin active and the tabs eligible for the next refresh', async () => {
+  const { channel, request, messages, edits } = channelWorkspace();
+  const result = await refresh(data, channel, async (method, body) => {
+    if (method === 'canvases.edit') {
+      return { pendingPermission: true };
+    }
+
+    return await request(method, body);
+  }, tabs);
+  assert.equal(result, 'created and pinned');
+  assert.equal(edits.length, 0);
+  assert.equal(await refresh(data, channel, request, tabs), 'updated');
+  assert.equal(edits.length, 2);
+  assert.equal(messages.length, 1);
+});
