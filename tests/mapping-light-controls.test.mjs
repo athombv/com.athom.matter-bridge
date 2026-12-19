@@ -93,6 +93,8 @@ test('light commands forward transition durations to the source in milliseconds'
     }
   }
 
+  // Wait for the final level command's Off report before checking the next On report.
+  await harness.expectReport(endpoint, 'OnOff', 'onOff', false);
   device.emit('onoff', true);
   await harness.expectReport(endpoint, 'OnOff', 'onOff', true);
   device.rejectWrites = true;
