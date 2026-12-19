@@ -94,3 +94,42 @@ Publishing on GitHub also requests an immediate [Slack dashboard refresh](../.gi
 Previews skip this step. The dashboard announces each new Store build once per
 channel and still checks the Store twice an hour. If the refresh fails, rerun
 the Slack workflow. The release workflow never uploads an app or switches Store channels.
+
+## Maintain the Slack dashboard
+
+The [Slack workflow](../.github/workflows/slack-dashboard.yml) updates a single pin
+and two existing canvases. Manage the issue labels and pull requests on GitHub.
+Manual edits to generated canvas content can be overwritten on the next change.
+In each canvas tab’s **Canvas options**, select **Don’t post canvas updates to
+channel** to avoid duplicate notices. **Open by default for everyone** on Overview
+is independent of this setting.
+
+- Put the changes specific to a new test build in the first paragraph of its
+  English Store changelog. Slack uses that paragraph for test announcements.
+  Stable announcements and Overview use the complete changelog.
+- Overview shows validation only when the GitHub release tag and Homey build
+  number match the Store and the workflow ran on that exact commit. This covers
+  the **Validate Homey App** workflow. Controller testing is a separate check.
+- The Issues canvas groups the 50 most recently updated open issues. Last activity
+  uses the newest comment or the opening date, so applying a label does not
+  count as feedback. Use one status per issue. Unmatched issues appear first
+  under **Untriaged**. When labels overlap, the first match below wins.
+
+| GitHub label | When to use it |
+| --- | --- |
+| `needs investigation` | Reproduce the report or decide how the feature should work. |
+| `in progress` | Someone is working on the change. |
+| `awaiting feedback` | A tester needs to confirm behavior or provide details. |
+| `fixed in test` | The fix is available on the test channel and awaits stable. |
+| `enhancement` | A feature request has no active work yet. |
+
+New issues, external pull requests and failed version, publish or release runs
+get a channel message. External issue authors’ replies go to the corresponding
+thread. On issues marked `awaiting feedback`, other external testers can reply
+too. The first qualifying reply to an older issue creates a parent if needed.
+Member, collaborator, bot and PR comments do not generate alerts. Community
+replies continue to be checked hourly.
+
+Run `node --test tests/slack-dashboard.test.mjs tests/community-replies.test.mjs`
+for simulated Slack requests. With the GitHub CLI signed in,
+`node scripts/dashboard-data.mjs` reads current public data without writing to Slack.

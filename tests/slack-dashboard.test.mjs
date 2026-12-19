@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { snapshot } from '../scripts/dashboard-data.mjs';
-import { announceIssue, announceReplies, lastReply, refresh } from '../scripts/slack-dashboard.mjs';
+import { snapshot, validationFor } from '../scripts/dashboard-data.mjs';
+import { announceGitHub, announceReplies, lastReply, refresh } from '../scripts/slack-dashboard.mjs';
 
 const id = 'com.athom.matter-bridge';
 const store = {
@@ -15,19 +15,26 @@ const store = {
     changelog: { en: '<!channel> Test build' },
   },
 };
-const issue = {
+const sourceIssue = {
   number: 42,
   title: '<!channel> **Lighting**',
   createdAt: '2026-03-01T10:00:00Z',
-  comments: { totalCount: 3 },
+  comments: { nodes: [] }, labels: { nodes: [] },
 };
 const github = {
   object: { text: JSON.stringify({ id, version: '1.2.0' }) },
-  issues: { totalCount: 1, nodes: [issue] },
-  pullRequests: { totalCount: 2 },
-  stargazerCount: 5,
+  issues: { totalCount: 1, nodes: [sourceIssue] },
+  pullRequests: { totalCount: 2, nodes: [
+    { number: 51, title: 'Robot vacuum', isDraft: true },
+    { number: 45, title: 'Blinds | <!channel>', isDraft: false },
+  ] },
+  releases: { nodes: [
+    { tagName: 'v1.0.0', description: 'Homey build 1', tagCommit: { oid: 'a'.repeat(40) } },
+    { tagName: 'v1.1.0', description: 'Homey build 2', tagCommit: { oid: 'b'.repeat(40) }, isPrerelease: true },
+  ] },
 };
-const data = snapshot(store, [], github);
+const data = snapshot(store, github);
+const [issue] = data.issues.nodes;
 
 function workspace() {
   const messages = [];
@@ -37,7 +44,7 @@ function workspace() {
   async function request(method, body) {
     switch (method) {
       case 'auth.test':
-        return { bot_id: 'bot' };
+        return { bot_id: 'bot', team_id: 'T123', url: 'https://example.slack.com/' };
       case 'pins.list':
         return {
           items: Array.from(pins, (ts) => {
@@ -49,7 +56,9 @@ function workspace() {
           }),
         };
       case 'conversations.history':
-        return { messages };
+        return { messages: messages.filter((message) => { return !message.thread_ts; }) };
+      case 'conversations.replies':
+        return { messages: messages.filter((message) => { return message.thread_ts === body.ts; }) };
       case 'pins.add':
         pins.add(body.timestamp);
         return {};
@@ -73,32 +82,27 @@ function workspace() {
   return { messages, pins, channel, request };
 }
 
-test('one linked row per open issue, newest first, with untrusted titles in plain text', async () => {
-  const { messages, pins, channel, request } = workspace();
-  const older = { ...issue, number: 7, createdAt: '2025-11-13T23:45:00Z' };
-  const issues = { ...data, issues: { totalCount: 2, nodes: [issue, older] } };
-  assert.equal(await refresh(issues, channel, request), 'created and pinned');
-  assert.equal(await refresh(issues, channel, request), 'unchanged');
+test('the compact pin links to the two canvases and does not duplicate their content', async () => {
+  const { messages, pins, channel, request } = channelWorkspace();
+  assert.equal(await refresh(data, channel, request, tabs), 'created and pinned');
+  assert.equal(await refresh(data, channel, request, tabs), 'unchanged');
   assert.equal(messages.length, 1);
   const [pin] = messages;
   assert.ok(pins.has(pin.ts));
   assert.equal(pin.username, 'Matter Bridge');
   assert.match(pin.icon_url, /matter-bridge\.png$/);
-  assert.equal(pin.blocks.length, 5);
-  const [summary, table] = pin.blocks.slice(-2);
-  assert.match(summary.text.text, /issues\|2 open issues/);
-  assert.equal(table.type, 'table');
-  assert.equal(table.rows.length, 3);
-  assert.equal(table.rows[1][0].elements[0].elements[0].url, 'https://github.com/athombv/com.athom.matter-bridge/issues/42');
-  assert.deepEqual(table.rows[1][1], { type: 'raw_text', text: issue.title });
-  assert.equal(table.rows[1][2].text, '1 Mar 2026');
-  assert.equal(table.rows[1][3].text, '3');
-  assert.equal(table.rows[2][0].elements[0].elements[0].text, '#7');
-  assert.doesNotMatch(pin.text, /<!channel>/);
+  assert.equal(pin.blocks.length, 2);
+  assert.equal(pin.text, 'Matter Bridge · Stable v1.0.0 · Test v1.1.0');
+  assert.match(pin.blocks[0].text.text, /Stable .*Test/);
+  const links = pin.blocks[1].elements[0].text;
+  assert.match(links, /https:\/\/example.slack.com\/docs\/T123\/FOVERVIEW\|Overview/);
+  assert.match(links, /T123\/FISSUES\|Issues/);
+  assert.match(links, /GitHub.*Community.*Developer Tools/);
+  assert.doesNotMatch(JSON.stringify(pin), /<!channel>|"table"|stargazers|open issues|reviews|Test build/);
 });
 
-test('migrates the existing dashboard in place and updates silently through zero and reopened issues', async () => {
-  const { messages, pins, channel, request } = workspace();
+test('migrates the issues-only pin in place without announcing previous builds', async () => {
+  const { messages, pins, channel, request, edits } = channelWorkspace();
   const pin = {
     ts: 'original',
     bot_id: 'bot',
@@ -106,21 +110,13 @@ test('migrates the existing dashboard in place and updates silently through zero
   };
   messages.push(pin);
   pins.add(pin.ts);
-  assert.equal(await refresh(data, channel, request), 'updated');
-  assert.match(pin.text, /Stable v1\.0\.0 · Test v1\.1\.0 · Master v1\.2\.0 · 1 open issue$/);
-  assert.equal(messages.length, 1);
+  assert.equal(await refresh(data, channel, request, tabs), 'updated');
   assert.equal(await lastReply(channel, request), 809241);
-  const statuses = structuredClone(pin.blocks.slice(0, 3));
-  const edited = { ...issue, title: 'Updated title', comments: { totalCount: 4 } };
-  assert.equal(await refresh({ ...data, issues: { totalCount: 1, nodes: [edited] } }, channel, request), 'updated');
-  assert.equal(pin.blocks.at(-1).rows[1][1].text, edited.title);
-  assert.equal(pin.blocks.at(-1).rows[1][3].text, '4');
-  assert.equal(await refresh({ ...data, issues: { totalCount: 0, nodes: [] } }, channel, request), 'updated');
-  assert.equal(pin.blocks.length, 4);
-  statuses[0].block_id = pin.blocks[0].block_id;
-  assert.deepEqual(pin.blocks.slice(0, 3), statuses);
-  assert.match(pin.text, /0 open issues/);
-  assert.equal(await refresh(data, channel, request), 'updated');
+  const empty = { ...data, issues: { totalCount: 0, nodes: [] } };
+  assert.equal(await refresh(empty, channel, request, tabs), 'updated');
+  assert.match(edits.at(-1).content, /0 open issues/);
+  assert.equal(await refresh(data, channel, request, tabs), 'updated');
+  assert.match(edits.at(-1).content, /1 open issue/);
   assert.equal(messages.length, 1);
   assert.deepEqual([...pins], ['original']);
 });
@@ -139,21 +135,46 @@ test('restores a removed pin without touching other bots or announcing issues', 
 });
 
 test('large lists show the GitHub total and bound title and table length', async () => {
-  const { messages, channel, request } = workspace();
+  const { request, channel, edits } = channelWorkspace();
   const nodes = Array.from({ length: 50 }, (_, index) => {
     return { ...issue, number: 60 - index, title: 'A'.repeat(250) };
   });
-  await refresh({ ...data, issues: { totalCount: 60, nodes } }, channel, request);
-  const [summary, table] = messages[0].blocks.slice(-2);
-  assert.match(summary.text.text, /60 open issues.*newest 50/);
-  assert.equal(table.rows.length, 51);
-  assert.equal(table.rows[1][1].text.length, 120);
+  await refresh({ ...data, issues: { totalCount: 60, nodes } }, channel, request, tabs);
+  const table = edits[1].content;
+  assert.match(table, /60 open issues.*50 most recently updated/);
+  assert.equal(table.match(/Untriaged/g).length, 50);
+  assert.match(table, /A{119}…/);
 });
 
-test('incomplete issue lists fail before accessing Slack', async () => {
-  await assert.rejects(refresh({ ...data, issues: { totalCount: 12, nodes: [] } }, 'channel', assert.fail), /Incomplete/);
-  const invalid = { totalCount: 1, nodes: [{ ...issue, number: '1' }] };
-  await assert.rejects(refresh({ ...data, issues: invalid }, 'channel', assert.fail), /Invalid/);
+test('incomplete issue lists and invalid identifiers fail before reaching Slack', () => {
+  assert.throws(() => {
+    snapshot(store, { ...github, issues: { totalCount: 12, nodes: [] } });
+  }, /Incomplete/);
+  assert.throws(() => {
+    snapshot(store, { ...github, issues: { totalCount: 1, nodes: [{ ...sourceIssue, number: '1' }] } });
+  }, /Invalid/);
+});
+
+test('groups issues once by status and sorts by actual conversation activity', async () => {
+  const { channel, request, edits } = channelWorkspace();
+  const nodes = [
+    { ...sourceIssue, number: 7, labels: { nodes: [{ name: 'enhancement' }] } },
+    { ...sourceIssue, number: 8, labels: { nodes: [{ name: 'Awaiting Feedback' }] } },
+    { ...sourceIssue, number: 9, labels: { nodes: [{ name: 'enhancement' }, { name: 'awaiting feedback' }] },
+      comments: { nodes: [{ createdAt: '2026-03-16T00:00:00Z' }] } },
+    { ...sourceIssue, number: 10, labels: { nodes: [{ name: 'in progress' }] } },
+    { ...sourceIssue, number: 11, labels: { nodes: [{ name: 'needs investigation' }] } },
+    { ...sourceIssue, number: 12, labels: { nodes: [{ name: 'fixed in test' }] } },
+    sourceIssue,
+  ];
+  const result = snapshot(store, { ...github, issues: { totalCount: nodes.length, nodes } });
+  await refresh(result, channel, request, tabs);
+  const table = edits[1].content;
+  assert.deepEqual(table.match(/#\d+/g), ['#42', '#11', '#10', '#9', '#8', '#12', '#7']);
+  assert.match(table, /Awaiting feedback .*#9.*16 Mar 2026/);
+  assert.match(table, /Enhancement .*#7.*1 Mar 2026/);
+  assert.match(table, /Fixed in test .*#12/);
+  assert.doesNotMatch(table, /<!channel>/);
 });
 
 const opened = {
@@ -171,8 +192,8 @@ const opened = {
 
 test('new issues link to GitHub once with untrusted titles in plain text and no body', async () => {
   const { messages, pins, channel, request } = workspace();
-  assert.equal(await announceIssue(opened, channel, request), 'posted');
-  assert.equal(await announceIssue(opened, channel, request), 'already posted');
+  assert.equal(await announceGitHub('issues', opened, channel, request), 'posted');
+  assert.equal(await announceGitHub('issues', opened, channel, request), 'already posted');
   assert.equal(messages.length, 1);
   assert.equal(pins.size, 0);
 
@@ -188,7 +209,7 @@ test('new issues link to GitHub once with untrusted titles in plain text and no 
   assert.equal(message.unfurl_links, false);
 
   const another = { ...opened, issue: { ...opened.issue, number: 43 } };
-  assert.equal(await announceIssue(another, channel, request), 'posted');
+  assert.equal(await announceGitHub('issues', another, channel, request), 'posted');
   assert.equal(messages.length, 2);
 });
 
@@ -204,37 +225,13 @@ test('reject other repositories, pull requests, edits and invalid numbers before
   ];
 
   for (const event of events) {
-    await assert.rejects(announceIssue(event, 'channel', assert.fail), /Expected an issue|Invalid issue number/);
+    await assert.rejects(announceGitHub('issues', event, 'channel', assert.fail), /Expected the upstream|Unexpected GitHub|Invalid issue/);
   }
-});
-
-test('first refresh pins a compact table and leaves an unchanged pin alone', async () => {
-  const { messages, pins, channel, request } = workspace();
-  assert.equal(await refresh(data, channel, request), 'created and pinned');
-  assert.equal(await refresh(data, channel, request), 'unchanged');
-  assert.equal(messages.length, 1);
-  assert.ok(pins.has(messages[0].ts));
-
-  const [message] = messages;
-  const [table, stats, links] = message.blocks;
-  assert.equal(message.username, 'Matter Bridge');
-  assert.match(message.icon_url, /matter-bridge\.png$/);
-  assert.equal(table.type, 'table');
-  assert.equal(table.rows.length, 4);
-  assert.equal(table.rows[1][1].elements[0].elements[0].text, 'v1.0.0');
-  assert.equal(table.rows[2][2].elements[0].elements[0].text, '#2');
-  assert.match(table.rows[2][3].text, /1 Apr 2026|Today/);
-  assert.match(stats.text.text, /stargazers/);
-  assert.match(links.elements[0].text, /Community/);
-  assert.doesNotMatch(JSON.stringify(message), /Test build|0 reviews/);
-  assert.match(JSON.stringify(messages[0]), /1 open issue/);
-  assert.match(JSON.stringify(messages[0]), /2 open PRs/);
-  assert.match(JSON.stringify(messages[0]), /v1\.2\.0/);
 });
 
 test('a new test and its stable promotion each get one announcement, even after an interrupted update', async () => {
   const { messages, channel, request } = workspace();
-  const initial = snapshot({ ...store, testVersion: null, testBuild: null }, [], github);
+  const initial = snapshot({ ...store, testVersion: null, testBuild: null }, github);
   await refresh(initial, channel, request);
 
   await assert.rejects(refresh(data, channel, async (method, body) => {
@@ -260,18 +257,18 @@ test('a new test and its stable promotion each get one announcement, even after 
   await refresh(promoted, channel, request);
   assert.equal(messages.length, 3);
   assert.match(messages[2].text, /v1\.1\.0 is now on Stable/);
-  assert.match(JSON.stringify(messages[0]), /No separate build/);
+  assert.doesNotMatch(JSON.stringify(messages[0]), /Test/);
 });
 
 test('inconsistent Store states and invalid versions are rejected before publishing', () => {
   assert.throws(() => {
-    snapshot({ ...store, testBuild: null }, [], github);
+    snapshot({ ...store, testBuild: null }, github);
   }, /Inconsistent test/);
   assert.throws(() => {
-    snapshot({ ...store, liveVersion: '2.0.0' }, [], github);
+    snapshot({ ...store, liveVersion: '2.0.0' }, github);
   }, /Inconsistent live/);
   assert.throws(() => {
-    snapshot(store, [], { ...github, object: { text: JSON.stringify({ id, version: '<!channel>' }) } });
+    snapshot(store, { ...github, object: { text: JSON.stringify({ id, version: '<!channel>' }) } });
   }, /Invalid app version/);
 });
 
@@ -297,7 +294,7 @@ test('dashboard migrates progress once and preserves it when announcements disap
   }
 
   assert.equal(await lastReply(channel, withoutHistory), initial + 1);
-  const changed = { ...data, stars: 8 };
+  const changed = { ...data, stable: { ...data.stable, version: '1.0.1' } };
   assert.equal(await refresh(changed, channel, withoutHistory), 'updated');
   assert.equal(await lastReply(channel, withoutHistory), initial + 1);
 
@@ -430,7 +427,7 @@ test('a failed tab retries independently while the pin, alerts and Community pro
     return await request(method, body);
   }, tabs), AggregateError);
   assert.equal(messages.length, 1);
-  assert.match(messages[0].text, /0 open issues/);
+  assert.doesNotMatch(messages[0].text, /Test/);
   assert.match(edits[0].content, /Stable release notes/);
   assert.match(topics[0], /Test —/);
   const reply = { id: initial + 1, number: 3, author: 'Author', preview: 'Hello' };
@@ -458,4 +455,172 @@ test('pending Slack approval leaves the pin active and the tabs eligible for the
   assert.equal(await refresh(data, channel, request, tabs), 'updated');
   assert.equal(edits.length, 2);
   assert.equal(messages.length, 1);
+});
+
+test('the overview connects validation and comparisons to the Store build and shows open PRs', async () => {
+  const { channel, request, edits } = channelWorkspace();
+  const check = { id: 11, head_sha: data.test.commit, conclusion: 'success' };
+  const validation = validationFor(data.test, check);
+  await refresh({ ...data, validation }, channel, request, tabs);
+  const overview = edits[0].content;
+  assert.match(overview, /Collecting feedback on v1\.1\.0/);
+  assert.match(overview, /\[Passed\].*actions\/runs\/11/);
+  assert.match(overview, /compare\/v1\.0\.0\.\.\.v1\.1\.0/);
+  assert.match(overview, /compare\/v1\.1\.0\.\.\.master/);
+  assert.match(overview, /pull\/51\).*Robot vacuum.*Draft/);
+  assert.match(overview, /pull\/45\).*Blinds.*Open/);
+  assert.doesNotMatch(overview, /reviews|stars|<!channel>|Blinds \|/);
+
+  assert.equal(validationFor(data.test, { ...check, head_sha: data.stable.commit }), null);
+  const republished = snapshot({ ...store, testBuild: { ...store.testBuild, id: 22 } }, github);
+  assert.equal(republished.test.commit, undefined);
+  assert.equal(validationFor(republished.test, check), null);
+  await refresh(republished, channel, request, tabs);
+  assert.doesNotMatch(edits.at(-1).content, /Validate Homey App|compare\//);
+});
+
+test('test alerts show only this build, stable keeps the cumulative notes, and dates stay absolute', async () => {
+  const { messages, request, channel } = workspace();
+  const updated = { ...data, test: {
+    ...data.test, notes: 'Fixed re-sharing.\n\nOlder improvements.', date: new Date().toISOString().slice(0, 10),
+  } };
+  await refresh({ ...data, test: null }, channel, request);
+  await refresh(updated, channel, request);
+  const [, notes, actions, footer] = messages[1].blocks;
+  assert.equal(notes.text.text, 'Fixed re-sharing.');
+  assert.match(actions.elements[1].url, /compare\/v1\.0\.0\.\.\.v1\.1\.0$/);
+  assert.doesNotMatch(footer.elements[0].text, /Today/);
+  await refresh({ ...updated, stable: updated.test, test: null }, channel, request);
+  assert.equal(messages[2].blocks[1].text.text, updated.test.notes);
+});
+
+const reporter = { id: 123, type: 'User', login: 'example-user' };
+const feedback = {
+  ...opened,
+  action: 'created',
+  issue: { ...opened.issue, user: reporter },
+  comment: { id: 99, user: reporter, author_association: 'NONE', body: 'It works! <!channel>\n```\nDevice diagnostics\n```' },
+};
+
+test('reporter feedback uses the issue thread, skips duplicates and recovers older issues', async () => {
+  for (const existing of [true, false]) {
+    const { channel, messages, request } = workspace();
+    if (existing) {
+      await announceGitHub('issues', opened, channel, request);
+    }
+    assert.equal(await announceGitHub('issue_comment', feedback, channel, request), 'posted');
+    assert.equal(await announceGitHub('issue_comment', feedback, channel, request), 'already posted');
+    assert.equal(messages.length, 2);
+    const [parent, reply] = messages;
+    assert.equal(reply.thread_ts, parent.ts);
+    assert.equal(reply.reply_broadcast, false);
+    assert.match(reply.blocks[0].text.text, /issues\/42#issuecomment-99/);
+    assert.equal(reply.blocks[1].text.type, 'plain_text');
+    assert.equal(reply.blocks[1].text.text, 'It works!');
+    assert.doesNotMatch(JSON.stringify(reply), /Device diagnostics/);
+    const next = { ...feedback, comment: { ...feedback.comment, id: 100 } };
+    await announceGitHub('issue_comment', next, channel, request);
+    assert.equal(messages[2].thread_ts, parent.ts);
+  }
+});
+
+test('ignore PR comments, maintainers, bots, and replies from other GitHub users', async () => {
+  const { issue, comment } = feedback;
+  for (const change of [
+    { issue: { ...issue, pull_request: {} } },
+    { comment: { ...comment, author_association: 'MEMBER' } },
+    { comment: { ...comment, author_association: 'COLLABORATOR' } },
+    { comment: { ...comment, user: { ...reporter, type: 'Bot' } } },
+    { comment: { ...comment, user: { ...reporter, id: 999 } } },
+  ]) {
+    assert.equal(await announceGitHub('issue_comment', { ...feedback, ...change }, 'channel', assert.fail), 'ignored');
+  }
+});
+
+test('only new external PRs generate one announcement with plain text and canonical links', async () => {
+  const { channel, messages, request } = workspace();
+  const pull = { ...feedback.issue, author_association: 'FIRST_TIME_CONTRIBUTOR' };
+  const event = { action: 'opened', repository: opened.repository, pull_request: pull };
+  await announceGitHub('pull_request_target', event, channel, request);
+  await announceGitHub('pull_request_target', event, channel, request);
+  assert.equal(messages.length, 1);
+  assert.match(messages[0].blocks[0].text.text, /pull\/42\|New pull request/);
+  assert.equal(messages[0].blocks[1].text.type, 'plain_text');
+  assert.doesNotMatch(JSON.stringify(messages[0]), /Private diagnostic details/);
+  for (const change of [
+    { action: 'edited' },
+    { pull_request: { ...pull, author_association: 'OWNER' } },
+    { pull_request: { ...pull, user: { ...reporter, type: 'Bot' } } },
+  ]) {
+    assert.equal(await announceGitHub('pull_request_target', { ...event, ...change }, channel, assert.fail), 'ignored');
+  }
+});
+
+test('failed release alerts link to the attempt and ignore successes and unrelated workflows', async () => {
+  const { channel, messages, request } = workspace();
+  const run = {
+    id: 999, run_attempt: 2, name: 'Publish Homey App', conclusion: 'failure', created_at: opened.issue.created_at,
+  };
+  const event = { action: 'completed', repository: opened.repository, workflow_run: run };
+  await announceGitHub('workflow_run', event, channel, request);
+  await announceGitHub('workflow_run', event, channel, request);
+  assert.equal(messages.length, 1);
+  assert.match(messages[0].blocks[0].text.text, /actions\/runs\/999\/attempts\/2\|Publish Homey App failed/);
+  for (const change of [{ conclusion: 'success' }, { conclusion: 'cancelled' }, { name: 'Other workflow' }]) {
+    const ignored = { ...event, workflow_run: { ...run, ...change } };
+    assert.equal(await announceGitHub('workflow_run', ignored, channel, assert.fail), 'ignored');
+  }
+});
+
+test('other external testers can follow up on an issue awaiting feedback', async () => {
+  const { channel, request, messages } = workspace();
+  const issue = { ...feedback.issue, labels: [{ name: 'awaiting feedback' }] };
+  const comment = { ...feedback.comment, user: { ...reporter, id: 887 } };
+  const event = { ...feedback, issue, comment };
+  assert.equal(await announceGitHub('issue_comment', event, channel, request), 'posted');
+  assert.equal(messages[1].thread_ts, messages[0].ts);
+  const own = { ...comment, author_association: 'MEMBER' };
+  assert.equal(await announceGitHub('issue_comment', { ...event, comment: own }, channel, assert.fail), 'ignored');
+});
+
+test('retry after an interrupted thread post reuses the parent and checks later pages for duplicates', async () => {
+  const { channel, request, messages } = workspace();
+  await assert.rejects(announceGitHub('issue_comment', feedback, channel, async (method, body) => {
+    if (method === 'chat.postMessage' && body.thread_ts) {
+      throw new Error('interrupted');
+    }
+    return await request(method, body);
+  }), /interrupted/);
+  assert.equal(messages.length, 1);
+  assert.equal(await announceGitHub('issue_comment', feedback, channel, request), 'posted');
+  const result = await announceGitHub('issue_comment', feedback, channel, async (method, body) => {
+    if (method === 'conversations.replies' && !body.cursor) {
+      assert.equal(body.ts, messages[0].ts);
+      return { messages: [messages[0]], has_more: true, response_metadata: { next_cursor: 'more' } };
+    }
+    return await request(method, body);
+  });
+  assert.equal(result, 'already posted');
+  assert.equal(messages.length, 2);
+});
+
+test('the previous full dashboard migrates without repeating releases or losing the Community cursor', async () => {
+  const { channel, request, messages, pins } = channelWorkspace();
+  const previous = {
+    ts: 'original',
+    bot_id: 'bot',
+    blocks: [
+      { type: 'table', block_id: `matter-bridge.dashboard.1.2.${'a'.repeat(64)}.post-810001.uuid` },
+      { type: 'context', block_id: 'matter-bridge.tabs.old.old.old' },
+      { type: 'table' },
+    ],
+  };
+  messages.push(previous);
+  pins.add(previous.ts);
+  assert.equal(await refresh(data, channel, request, tabs), 'updated');
+  assert.equal(await refresh(data, channel, request, tabs), 'unchanged');
+  assert.equal(await lastReply(channel, request), 810001);
+  assert.equal(messages.length, 1);
+  assert.deepEqual([...pins], ['original']);
+  assert.equal(previous.blocks.length, 2);
 });
