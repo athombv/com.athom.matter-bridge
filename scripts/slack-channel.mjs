@@ -42,30 +42,67 @@ function overviewCanvas(data) {
 
   lines.push(`| 🔵 Master | [v${data.master}](${repo}/tree/master) | — | — |`);
 
-  const rating = data.reviews && data.rating ? ` · ${data.rating}/5` : '';
+  const release = data.test ?? data.stable;
+  const track = data.test ? 'Test' : 'Stable';
+  const status = data.test ? `Collecting feedback on v${release.version}` : 'No separate test build';
+  const pulls = data.pulls;
   const stats = [
     `[${issueCount(data.issues.totalCount)}](${repo}/issues)`,
-    `[${data.pulls} open ${data.pulls === 1 ? 'PR' : 'PRs'}](${repo}/pulls)`,
-    `[${data.stars} ${data.stars === 1 ? 'star' : 'stars'}](${repo}/stargazers)`,
-    `[${data.reviews} ${data.reviews === 1 ? 'review' : 'reviews'}${rating}](${store})`,
+    `[${pulls.totalCount} open ${pulls.totalCount === 1 ? 'PR' : 'PRs'}](${repo}/pulls)`,
   ];
+  lines.push('', '## Release status', '', status, '', stats.join('   ·   '));
+
+  if (release.commit && data.validation) {
+    const run = `${repo}/actions/runs/${data.validation.id}`;
+    lines.push('', `Validate Homey App · v${release.version} · [${data.validation.status}](${run})`);
+  }
+
+  const comparisons = [];
+  if (data.stable.commit && data.test?.commit) {
+    comparisons.push(`[Changes since stable](${repo}/compare/v${data.stable.version}...v${data.test.version})`);
+  }
+  if (release.commit) {
+    comparisons.push(`[Changes since ${track.toLowerCase()}](${repo}/compare/v${release.version}...master)`);
+  }
+  if (comparisons.length) {
+    lines.push('', comparisons.join('   ·   '));
+  }
+
+  if (pulls.nodes.length) {
+    lines.push('', '## Open pull requests', '', '| PR | Title | Status |', '| --- | --- | --- |');
+    for (const pull of pulls.nodes) {
+      const link = `[#${pull.number}](${repo}/pull/${pull.number})`;
+      lines.push(`| ${link} | ${tableTitle(pull.title)} | ${pull.isDraft ? 'Draft' : 'Open'} |`);
+    }
+    if (pulls.totalCount > pulls.nodes.length) {
+      lines.push('', `[View all ${pulls.totalCount} pull requests](${repo}/pulls)`);
+    }
+  }
+
   const links = [
     `[App Store](${store})`, `[Developer Tools](${developer})`, `[Community](${community})`,
     `[GitHub](${repo})`, `[Actions](${repo}/actions)`, `[Releases](${repo}/releases)`,
   ];
-  const release = data.test ?? data.stable;
-  const track = data.test ? 'Test' : 'Stable';
   const notes = release.notes.split(/\n\s*\n/).map(plainText);
 
-  lines.push('', stats.join('   ·   '), '', `## ${track} release notes · v${release.version}`, '',
+  lines.push('', `## ${track} release notes · v${release.version}`, '',
     notes.join('\n\n'), '', '## Quick links', '', links.join('   ·   '), '',
     '_Updated automatically from the Homey App Store and GitHub._');
 
   return lines.join('\n');
 }
 
+// Keep each issue in one group even when a status and a feature label coexist.
+const groups = new Map([
+  ['needs investigation', '🔴 Needs investigation'],
+  ['in progress', '🔵 In progress'],
+  ['awaiting feedback', '🟠 Awaiting feedback'],
+  ['fixed in test', '🟢 Fixed in test'],
+  ['enhancement', '🟣 Enhancement'],
+]);
+
 function issuesCanvas({ totalCount, nodes }) {
-  const overflow = totalCount > nodes.length ? ` · Showing the newest ${nodes.length}` : '';
+  const overflow = totalCount > nodes.length ? ` · Showing the ${nodes.length} most recently updated` : '';
   const lines = [
     `## ${issueCount(totalCount)}${overflow}`,
     '',
@@ -73,17 +110,36 @@ function issuesCanvas({ totalCount, nodes }) {
   ];
 
   if (nodes.length) {
-    lines.push('', '| Issue | Title | Opened | Comments |', '| --- | --- | --- | --- |');
+    lines.push('', '| Status | Issue | Title | Last activity |', '| --- | --- | --- | --- |');
+    const rows = Map.groupBy(nodes, (issue) => {
+      const labels = issue.labels.map(({ name }) => {
+        return name.toLowerCase();
+      });
+      for (const [label, status] of groups) {
+        if (labels.includes(label)) {
+          return status;
+        }
+      }
+      return 'Untriaged';
+    });
 
-    for (const issue of nodes) {
-      const link = `[#${issue.number}](${repo}/issues/${issue.number})`;
-      const title = plainText(issue.title);
-      lines.push(`| ${link} | ${title} | ${calendarDate(issue.createdAt)} | ${issue.comments.totalCount} |`);
+    for (const status of ['Untriaged', ...groups.values()]) {
+      for (const issue of rows.get(status) ?? []) {
+        const link = `[#${issue.number}](${repo}/issues/${issue.number})`;
+        const updated = calendarDate(issue.activity);
+        lines.push(`| ${status} | ${link} | ${tableTitle(issue.title)} | ${updated} |`);
+      }
     }
   }
 
-  lines.push('', '_Updated automatically. Edit issues on GitHub._');
+  lines.push('', '_Last activity shows the latest comment or the opening date. Manage status labels on GitHub._');
   return lines.join('\n');
+}
+
+function tableTitle(title) {
+  const characters = Array.from(title.trim());
+  const short = characters.length > 120 ? characters.slice(0, 119).join('') + '…' : title;
+  return plainText(short);
 }
 
 // Keep external text on one line and out of Markdown links, table delimiters and Slack mentions.
