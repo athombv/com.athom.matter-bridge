@@ -40,10 +40,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: node scripts/dashboard-data.mjs > "$RUNNER_TEMP/dashboard.json"
-      - name: Refresh the pin and announce Store changes
+      - name: Refresh the topic, tabs and pin and announce Store changes
         env:
           SLACK_TOKEN: ${{ secrets.SLACK_HOMEY_GITHUB_APP }}
           SLACK_CHANNEL: ${{ secrets.SLACK_DASHBOARD_CHANNEL }}
+          SLACK_OVERVIEW_CANVAS: ${{ secrets.SLACK_OVERVIEW_CANVAS }}
+          SLACK_ISSUES_CANVAS: ${{ secrets.SLACK_ISSUES_CANVAS }}
         run: node scripts/slack-dashboard.mjs < "$RUNNER_TEMP/dashboard.json"
 
   community:

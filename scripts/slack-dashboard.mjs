@@ -2,17 +2,11 @@ import { createHash, randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { setTimeout as delay } from 'node:timers/promises';
 import { community, topicId } from './community-replies.mjs';
+import { calendarDate, channels, developer, issueCount, repo, store, syncChannel } from './slack-channel.mjs';
 
-const repo = 'https://github.com/athombv/com.athom.matter-bridge';
-const store = 'https://homey.app/en-us/app/com.athom.matter-bridge/';
-const developer = 'https://tools.developer.homey.app/apps/app/com.athom.matter-bridge';
 const sender = {
   username: 'Matter Bridge',
   icon_url: 'https://raw.githubusercontent.com/athombv/com.athom.matter-bridge/master/.github/assets/matter-bridge.png',
-};
-const channels = {
-  stable: { name: 'Stable', url: store, icon: '🟢' },
-  test: { name: 'Test', url: `${store}test/`, icon: '🟠' },
 };
 const marker = 'matter-bridge.dashboard.';
 const replyMarker = `matter-bridge.community.${topicId}.`;
@@ -40,7 +34,10 @@ if (import.meta.main) {
       const count = await announceReplies(data, SLACK_CHANNEL, slack);
       console.log(`Community replies announced: ${count}.`);
     } else {
-      const result = await refresh(data, SLACK_CHANNEL, slack);
+      const overview = process.env.SLACK_OVERVIEW_CANVAS;
+      const issues = process.env.SLACK_ISSUES_CANVAS;
+      const tabs = overview && issues ? { overview, issues } : undefined;
+      const result = await refresh(data, SLACK_CHANNEL, slack, tabs);
       console.log(`Dashboard ${result}.`);
     }
   }
@@ -225,9 +222,10 @@ function dashboardKey(versionKey, postId) {
   return `${versionKey}post-${postId}.`;
 }
 
-export async function refresh(data, channel, request) {
+export async function refresh(data, channel, request, tabs) {
   const payload = dashboard(data);
   const { bot, pinned, previous, postId, versionKey: priorKey } = await dashboardState(channel, request);
+  const failures = tabs ? await syncChannel(data, channel, tabs, request, previous, payload) : [];
   const hash = createHash('sha256').update(JSON.stringify(payload)).digest('hex');
   const versionKey = `${marker}${data.stable.id}.${data.test?.id ?? 0}.${hash}.`;
   const key = dashboardKey(versionKey, postId);
@@ -246,7 +244,11 @@ export async function refresh(data, channel, request) {
 
   if (!pinned) {
     await request('pins.add', { channel, timestamp: ts });
-    return `${result} and pinned`;
+    result = `${result} and pinned`;
+  }
+
+  if (failures.length) {
+    throw new AggregateError(failures, 'Failed to refresh the channel topic or tabs.');
   }
 
   return result;
@@ -315,7 +317,7 @@ async function publish(request, channel, payload, key, ts) {
 function dashboard(data) {
   const { totalCount, nodes } = data.issues;
   const table = issueTable(data.issues);
-  const summary = `${totalCount} open ${totalCount === 1 ? 'issue' : 'issues'}`;
+  const summary = issueCount(totalCount);
   const overflow = totalCount > nodes.length ? `   ·   Showing the newest ${nodes.length}` : '';
   const stats = [];
 
@@ -451,12 +453,6 @@ function publishedDate(date) {
   return calendarDate(date);
 }
 
-function calendarDate(date) {
-  return new Date(date).toLocaleDateString('en-GB', {
-    day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC',
-  });
-}
-
 function announcement({ name, url }, build) {
   const testing = name === 'Test';
   const status = testing ? 'is available for testing' : 'is now on Stable';
@@ -499,7 +495,7 @@ function releaseNotes({ notes }) {
 
 async function slack(method, params) {
   const url = new URL(`https://slack.com/api/${method}`);
-  const read = ['pins.list', 'conversations.history'].includes(method);
+  const read = ['pins.list', 'conversations.history', 'conversations.info'].includes(method);
 
   if (read) {
     for (const [name, value] of Object.entries(params)) {
@@ -528,6 +524,10 @@ async function slack(method, params) {
   const result = await response.json().catch(() => {
     throw new Error(`${method} returned invalid JSON.`);
   });
+
+  if (result.error === 'missing_scope' && ['conversations.setTopic', 'canvases.edit'].includes(method)) {
+    return { pendingPermission: true };
+  }
 
   if (!result.ok && !(method === 'pins.add' && result.error === 'already_pinned')) {
     throw new Error(`${method} failed.`);
