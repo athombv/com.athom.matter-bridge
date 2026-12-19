@@ -13,6 +13,17 @@ function external(item) {
   return item.user?.type === 'User' && !!item.author_association && !internal;
 }
 
+export function pullAlert(pull) {
+  const { number, title, createdAt, author, authorAssociation } = pull;
+  const user = { login: author?.login, type: author?.__typename };
+
+  if (pull.state !== 'OPEN' || !external({ user, author_association: authorAssociation })) {
+    return null;
+  }
+
+  return opening({ number, title, user, created_at: createdAt }, 'pull', 'New pull request');
+}
+
 export function githubAlert(name, event) {
   if (event.repository?.full_name !== 'athombv/com.athom.matter-bridge') {
     throw new Error('Expected the upstream repository.');
@@ -20,14 +31,6 @@ export function githubAlert(name, event) {
 
   if (name === 'workflow_run') {
     return failureAlert(event);
-  }
-
-  if (name === 'pull_request_target') {
-    const pull = event.pull_request;
-    if (event.action !== 'opened' || !external(pull)) {
-      return null;
-    }
-    return opening(pull, 'pull', 'New pull request');
   }
 
   const { issue, comment } = event;

@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { setTimeout as delay } from 'node:timers/promises';
-import { githubAlert } from './slack-events.mjs';
+import { githubAlert, pullAlert } from './slack-events.mjs';
 import { community, topicId } from './community-replies.mjs';
 import { calendarDate, channels, developer, repo, store, syncChannel } from './slack-channel.mjs';
 
@@ -54,7 +54,7 @@ export async function announceReplies(replies, channel, request) {
     return 0;
   }
 
-  const { bot, previous, versionKey, postId } = await dashboardState(channel, request);
+  const { bot, previous, versionKey, postId, lastPull } = await dashboardState(channel, request);
 
   if (!versionKey) {
     throw new Error('Refresh the missing dashboard before announcing replies.');
@@ -92,7 +92,7 @@ export async function announceReplies(replies, channel, request) {
     }
 
     const pin = { text: previous.text, blocks: structuredClone(previous.blocks) };
-    await publish(request, channel, pin, dashboardKey(versionKey, reply.id), previous.ts);
+    await publish(request, channel, pin, dashboardKey(versionKey, reply.id, lastPull), previous.ts);
     progress = reply.id;
   }
 
@@ -123,6 +123,10 @@ export async function announceGitHub(name, event, channel, request) {
   }
 
   const { bot_id: bot } = await botIdentity(request);
+  return await sendAlert(alert, channel, request, bot);
+}
+
+async function sendAlert(alert, channel, request, bot) {
   const parent = await findMessage(request, channel, bot, alert.key, { oldest: alert.oldest });
   if (!alert.reply) {
     if (parent) {
@@ -175,7 +179,7 @@ async function dashboardState(channel, request) {
 
   // Preserve the original Store build IDs and content hash across reply updates.
   const key = previous?.blocks[0].block_id;
-  const parts = key?.slice(marker.length).match(/^(\d+\.\d+\.[a-f0-9]{64}\.)(?:post-(\d+)\.)?[^.]+$/);
+  const parts = key?.slice(marker.length).match(/^(\d+\.\d+\.[a-f0-9]{64}\.)(?:post-(\d+)\.)?(?:pr-(\d+)\.)?[^.]+$/);
 
   // The issues-only pin has no Store or Community state. Recover reply progress
   // from channel history and seed the Store versions without announcing them.
@@ -201,15 +205,22 @@ async function dashboardState(channel, request) {
     throw new Error('Invalid Community post ID in Slack.');
   }
 
-  return { bot, team, url, pinned, previous, versionKey, postId };
+  const lastPull = parts?.[3] === undefined ? undefined : Number(parts[3]);
+
+  if (lastPull !== undefined && !Number.isSafeInteger(lastPull)) {
+    throw new Error('Invalid pull request number in Slack.');
+  }
+
+  return { bot, team, url, pinned, previous, versionKey, postId, lastPull };
 }
 
-function dashboardKey(versionKey, postId) {
-  return `${versionKey}post-${postId}.`;
+function dashboardKey(versionKey, postId, lastPull) {
+  const progress = lastPull === undefined ? '' : `pr-${lastPull}.`;
+  return `${versionKey}post-${postId}.${progress}`;
 }
 
 export async function refresh(data, channel, request, tabs) {
-  const { bot, team, url, pinned, previous, postId, versionKey: priorKey } = await dashboardState(channel, request);
+  const { bot, team, url, pinned, previous, postId, lastPull, versionKey: priorKey } = await dashboardState(channel, request);
   if (tabs && (!/^T[A-Z0-9]+$/.test(team ?? '') || !/^https:\/\/[a-z0-9-]+\.slack\.com\/$/.test(url ?? ''))) {
     throw new Error('Invalid Slack workspace for canvas links.');
   }
@@ -218,7 +229,8 @@ export async function refresh(data, channel, request, tabs) {
   const failures = tabs ? await syncChannel(data, channel, tabs, request, previous, payload) : [];
   const hash = createHash('sha256').update(JSON.stringify(payload)).digest('hex');
   const versionKey = `${marker}${data.stable.id}.${data.test?.id ?? 0}.${hash}.`;
-  const key = dashboardKey(versionKey, postId);
+  const newestPull = Math.max(lastPull ?? 0, data.recentPulls.at(-1)?.number ?? 0);
+  const key = dashboardKey(versionKey, postId, newestPull);
   let ts = previous?.ts;
   let result = 'unchanged';
 
@@ -226,6 +238,18 @@ export async function refresh(data, channel, request, tabs) {
     // Seed silently. Only announce changes from a known Store snapshot.
     if (priorKey) {
       await announceChanges(data, previous, request, channel, bot);
+    }
+
+    // Seed existing PRs silently on migration. Save progress only after Slack confirms delivery.
+    for (const pull of data.recentPulls) {
+      if (lastPull === undefined || pull.number <= lastPull) {
+        continue;
+      }
+
+      const alert = pullAlert(pull);
+      if (alert) {
+        await sendAlert(alert, channel, request, bot);
+      }
     }
 
     ts = await publish(request, channel, payload, key, ts);
