@@ -1,12 +1,23 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
+import { setTimeout as delay } from 'node:timers/promises';
+import { community, topicId } from './community-replies.mjs';
 
 const repo = 'https://github.com/athombv/com.athom.matter-bridge';
+const store = 'https://homey.app/en-us/app/com.athom.matter-bridge/';
+const developer = 'https://tools.developer.homey.app/apps/app/com.athom.matter-bridge';
 const sender = {
   username: 'Matter Bridge',
   icon_url: 'https://raw.githubusercontent.com/athombv/com.athom.matter-bridge/master/.github/assets/matter-bridge.png',
 };
+const channels = {
+  stable: { name: 'Stable', url: store, icon: '🟢' },
+  test: { name: 'Test', url: `${store}test/`, icon: '🟠' },
+};
 const marker = 'matter-bridge.dashboard.';
+const replyMarker = `matter-bridge.community.${topicId}.`;
+// The opening post and the author's follow-up were already live when alerts started.
+const lastExistingPost = 809241;
 
 if (import.meta.main) {
   const { SLACK_CHANNEL, SLACK_TOKEN } = process.env;
@@ -15,15 +26,96 @@ if (import.meta.main) {
     throw new Error('Missing Slack dashboard configuration.');
   }
 
-  const data = JSON.parse(readFileSync(0, 'utf8'));
+  const command = process.argv[2];
 
-  if (process.argv[2] === '--issue') {
-    const result = await announceIssue(data, SLACK_CHANNEL, slack);
-    console.log(`Issue announcement ${result}.`);
+  if (command === '--last-reply') {
+    console.log(await lastReply(SLACK_CHANNEL, slack));
   } else {
-    const result = await refresh(data, SLACK_CHANNEL, slack);
-    console.log(`Dashboard ${result}.`);
+    const data = JSON.parse(readFileSync(0, 'utf8'));
+
+    if (command === '--issue') {
+      const result = await announceIssue(data, SLACK_CHANNEL, slack);
+      console.log(`Issue announcement ${result}.`);
+    } else if (command === '--community') {
+      const count = await announceReplies(data, SLACK_CHANNEL, slack);
+      console.log(`Community replies announced: ${count}.`);
+    } else {
+      const result = await refresh(data, SLACK_CHANNEL, slack);
+      console.log(`Dashboard ${result}.`);
+    }
   }
+}
+
+export async function lastReply(channel, request) {
+  const state = await dashboardState(channel, request);
+  return state.postId;
+}
+
+export async function announceReplies(replies, channel, request) {
+  if (!replies.length) {
+    return 0;
+  }
+
+  const { bot, previous, versionKey, postId } = await dashboardState(channel, request);
+
+  if (!versionKey) {
+    throw new Error('Refresh the missing dashboard before announcing replies.');
+  }
+
+  let progress = postId;
+  let sent = 0;
+
+  for (const reply of replies) {
+    if (!Number.isSafeInteger(reply.id) || !Number.isSafeInteger(reply.number)) {
+      throw new Error('Invalid Community reply.');
+    }
+
+    if (reply.id <= progress) {
+      continue;
+    }
+
+    // Only the first outstanding send could have succeeded just before a
+    // failed pin update. Acknowledge it without posting it a second time.
+    const key = `${replyMarker}${reply.id}.`;
+    let alreadySent = false;
+
+    if (progress === postId) {
+      const latest = await findMessage(request, channel, bot, replyMarker, previous.ts);
+      alreadySent = latest?.blocks[0].block_id.startsWith(key);
+    }
+
+    if (!alreadySent) {
+      if (sent > 0) {
+        await delay(1100);
+      }
+
+      await publish(request, channel, replyMessage(reply), key);
+      sent++;
+    }
+
+    const pin = { text: previous.text, blocks: structuredClone(previous.blocks) };
+    await publish(request, channel, pin, dashboardKey(versionKey, reply.id), previous.ts);
+    progress = reply.id;
+  }
+
+  return sent;
+}
+
+function replyMessage(reply) {
+  const title = `Homey Community reply #${reply.number}`;
+  const heading = [
+    { type: 'text', text: '💬 ' },
+    { type: 'text', text: reply.author, style: { bold: true } },
+    { type: 'text', text: ' replied on ' },
+    { type: 'link', url: `${community}/${reply.number}`, text: `Homey Community · #${reply.number}` },
+  ];
+  const blocks = [{ type: 'rich_text', elements: [{ type: 'rich_text_section', elements: heading }] }];
+
+  if (reply.preview) {
+    blocks.push({ type: 'section', text: { type: 'plain_text', text: reply.preview, emoji: false } });
+  }
+
+  return { text: title, blocks };
 }
 
 export async function announceIssue(event, channel, request) {
@@ -84,10 +176,7 @@ async function botId(request) {
   return bot;
 }
 
-export async function refresh(data, channel, request) {
-  const payload = dashboard(data);
-  const hash = createHash('sha256').update(JSON.stringify(payload)).digest('hex');
-  const key = `${marker}issues.${hash}.`;
+async function dashboardState(channel, request) {
   const bot = await botId(request);
   const { items } = await request('pins.list', { channel });
   const matches = items.filter(({ message }) => {
@@ -101,10 +190,56 @@ export async function refresh(data, channel, request) {
   const pinned = matches[0]?.message;
   const previous = pinned ?? (await findMessage(request, channel, bot, marker));
 
+  // Preserve the original Store build IDs and content hash across reply updates.
+  const key = previous?.blocks[0].block_id;
+  const parts = key?.slice(marker.length).match(/^(\d+\.\d+\.[a-f0-9]{64}\.)(?:post-(\d+)\.)?[^.]+$/);
+
+  // The issues-only pin has no Store or Community state. Recover reply progress
+  // from channel history and seed the Store versions without announcing them.
+  const issuesOnly = key?.startsWith(marker + 'issues.');
+
+  if (previous && !parts && !issuesOnly) {
+    throw new Error('Invalid dashboard marker.');
+  }
+
+  const versionKey = parts ? marker + parts[1] : undefined;
+  let postId;
+
+  if (parts?.[2]) {
+    postId = Number(parts[2]);
+  } else {
+    // Migrate an older dashboard or recover after the entire message was deleted.
+    const latest = await findMessage(request, channel, bot, replyMarker);
+    const replyKey = latest?.blocks[0].block_id;
+    postId = replyKey ? Number(replyKey.slice(replyMarker.length).split('.')[0]) : lastExistingPost;
+  }
+
+  if (!Number.isSafeInteger(postId) || postId < lastExistingPost) {
+    throw new Error('Invalid Community post ID in Slack.');
+  }
+
+  return { bot, pinned, previous, versionKey, postId };
+}
+
+function dashboardKey(versionKey, postId) {
+  return `${versionKey}post-${postId}.`;
+}
+
+export async function refresh(data, channel, request) {
+  const payload = dashboard(data);
+  const { bot, pinned, previous, postId, versionKey: priorKey } = await dashboardState(channel, request);
+  const hash = createHash('sha256').update(JSON.stringify(payload)).digest('hex');
+  const versionKey = `${marker}${data.stable.id}.${data.test?.id ?? 0}.${hash}.`;
+  const key = dashboardKey(versionKey, postId);
   let ts = previous?.ts;
   let result = 'unchanged';
 
   if (!previous?.blocks[0].block_id.startsWith(key)) {
+    // Seed silently. Only announce changes from a known Store snapshot.
+    if (priorKey) {
+      await announceChanges(data, previous, request, channel, bot);
+    }
+
     ts = await publish(request, channel, payload, key, ts);
     result = previous ? 'updated' : 'created';
   }
@@ -115,6 +250,28 @@ export async function refresh(data, channel, request) {
   }
 
   return result;
+}
+
+async function announceChanges(data, previous, request, channel, bot) {
+  const priorKey = previous.blocks[0].block_id;
+  const [stable, test] = priorKey.slice(marker.length).split('.');
+  const prior = { stable, test };
+
+  for (const [track, details] of Object.entries(channels)) {
+    const build = data[track];
+
+    if (!build || String(build.id) === prior[track]) {
+      continue;
+    }
+
+    // A previous attempt may have posted the release before the pin update failed.
+    const release = `matter-bridge.release.${track}.${build.id}.`;
+    const sent = await findMessage(request, channel, bot, release, previous.ts);
+
+    if (!sent) {
+      await publish(request, channel, announcement(details, build), release);
+    }
+  }
 }
 
 async function findMessage(request, channel, bot, prefix, oldest) {
@@ -155,7 +312,82 @@ async function publish(request, channel, payload, key, ts) {
   return response.ts;
 }
 
-function dashboard({ totalCount, nodes }) {
+function dashboard(data) {
+  const { totalCount, nodes } = data.issues;
+  const table = issueTable(data.issues);
+  const summary = `${totalCount} open ${totalCount === 1 ? 'issue' : 'issues'}`;
+  const overflow = totalCount > nodes.length ? `   ·   Showing the newest ${nodes.length}` : '';
+  const stats = [];
+
+  if (data.pulls) {
+    stats.push(`🔀 <${repo}/pulls|${data.pulls} open ${data.pulls === 1 ? 'PR' : 'PRs'}>`);
+  }
+
+  if (data.stars) {
+    stats.push(`⭐ <${repo}/stargazers|${data.stars} ${data.stars === 1 ? 'star' : 'stars'}>`);
+  }
+
+  if (data.reviews) {
+    const rating = data.rating ? ` · ${data.rating}/5` : '';
+    stats.push(`<${store}|${data.reviews} ${data.reviews === 1 ? 'review' : 'reviews'}${rating}>`);
+  }
+
+  const links = [
+    `<${store}|App Store>`,
+    `<${developer}|Developer Tools>`,
+    `<${community}|Community>`,
+    `<${repo}|GitHub>`,
+    `<${repo}/actions|Actions>`,
+    `<${repo}/releases|Releases>`,
+  ];
+  const blocks = [versionTable(data)];
+
+  if (stats.length) {
+    blocks.push(section(stats.join('     ')));
+  }
+
+  blocks.push({ type: 'context', elements: [{ type: 'mrkdwn', text: links.join('   ·   ') }] });
+
+  blocks.push(section(`*<${repo}/issues|${summary}>*${overflow}`));
+
+  if (table) {
+    blocks.push(table);
+  }
+
+  const test = data.test ? `v${data.test.version}` : 'no separate build';
+
+  return {
+    text: `Matter Bridge · Stable v${data.stable.version} · Test ${test} · Master v${data.master} · ${summary}`,
+    blocks,
+  };
+}
+
+function versionTable(data) {
+  const rows = [['Channel', 'Version', 'Build', 'Published'].map(cell)];
+
+  for (const [track, { icon, url, name }] of Object.entries(channels)) {
+    const build = data[track];
+    const label = cell(`${icon} ${name}`);
+
+    if (!build) {
+      rows.push([label, cell('No separate build'), cell('—'), cell('—')]);
+      continue;
+    }
+
+    rows.push([
+      label,
+      linkCell(url, `v${build.version}`),
+      linkCell(`${developer}/build/${build.id}`, `#${build.id}`),
+      cell(publishedDate(build.date)),
+    ]);
+  }
+
+  rows.push([cell('🔵 Master'), linkCell(`${repo}/tree/master`, `v${data.master}`), cell('—'), cell('—')]);
+
+  return { type: 'table', rows };
+}
+
+function issueTable({ totalCount, nodes }) {
   if (!Number.isSafeInteger(totalCount) || totalCount < 0 || !Array.isArray(nodes)) {
     throw new Error('Invalid open issue list.');
   }
@@ -164,13 +396,8 @@ function dashboard({ totalCount, nodes }) {
     throw new Error('Incomplete open issue list.');
   }
 
-  const summary = `${totalCount} open ${totalCount === 1 ? 'issue' : 'issues'}`;
-  const overflow = totalCount > nodes.length ? `   ·   Showing the newest ${nodes.length}` : '';
-  const text = `Matter Bridge · ${summary}`;
-  const blocks = [section(`*<${repo}/issues|${summary}>*${overflow}`)];
-
   if (!nodes.length) {
-    return { text, blocks };
+    return null;
   }
 
   const rows = [['Issue', 'Title', 'Opened', 'Comments'].map(cell)];
@@ -199,12 +426,11 @@ function dashboard({ totalCount, nodes }) {
     ]);
   }
 
-  blocks.push({
+  return {
     type: 'table',
     column_settings: [{}, { is_wrapped: true }, {}, { align: 'right' }],
     rows,
-  });
-  return { text, blocks };
+  };
 }
 
 function cell(text) {
@@ -217,14 +443,58 @@ function linkCell(url, text) {
   return { type: 'rich_text', elements: [{ type: 'rich_text_section', elements: [link] }] };
 }
 
+function publishedDate(date) {
+  if (date === new Date().toISOString().slice(0, 10)) {
+    return 'Today';
+  }
+
+  return calendarDate(date);
+}
+
 function calendarDate(date) {
   return new Date(date).toLocaleDateString('en-GB', {
     day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC',
   });
 }
 
+function announcement({ name, url }, build) {
+  const testing = name === 'Test';
+  const status = testing ? 'is available for testing' : 'is now on Stable';
+  const title = `${testing ? '🧪' : '🚀'} Matter Bridge v${build.version} ${status}`;
+  const install = testing ? 'Install test version' : 'Install stable version';
+  const details = `Build #${build.id}   ·   ${publishedDate(build.date)}`;
+
+  return {
+    text: title,
+    blocks: [
+      section(`*${title}*`),
+      releaseNotes(build),
+      {
+        type: 'actions',
+        elements: [
+          { ...button(install, url), style: 'primary' },
+          button('View releases', `${repo}/releases`),
+          button('Give feedback', community),
+        ],
+      },
+      { type: 'context', elements: [{ type: 'plain_text', text: details }] },
+    ],
+  };
+}
+
+function button(text, url) {
+  return { type: 'button', text: { type: 'plain_text', text }, url };
+}
+
 function section(text) {
   return { type: 'section', text: { type: 'mrkdwn', text, verbatim: true } };
+}
+
+// Keep Store content out of Slack markup and mention parsing.
+function releaseNotes({ notes }) {
+  const text = notes.length > 2900 ? `${notes.slice(0, 2899)}…` : notes;
+
+  return { type: 'section', text: { type: 'plain_text', text } };
 }
 
 async function slack(method, params) {
