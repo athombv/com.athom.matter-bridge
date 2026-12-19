@@ -21,7 +21,13 @@ const sourceIssue = {
   createdAt: '2026-03-01T10:00:00Z',
   comments: { nodes: [] }, labels: { nodes: [] },
 };
+const externalPull = {
+  number: 51, title: '<!channel> Blinds', isDraft: false, state: 'OPEN',
+  createdAt: '2026-03-01T10:00:00Z', authorAssociation: 'FIRST_TIME_CONTRIBUTOR',
+  author: { login: 'contributor', __typename: 'User' },
+};
 const github = {
+  recentPulls: { totalCount: 1, nodes: [externalPull] },
   object: { text: JSON.stringify({ id, version: '1.2.0' }) },
   issues: { totalCount: 1, nodes: [sourceIssue] },
   pullRequests: { totalCount: 2, nodes: [
@@ -537,23 +543,52 @@ test('ignore PR comments, maintainers, bots, and replies from other GitHub users
   }
 });
 
-test('only new external PRs generate one announcement with plain text and canonical links', async () => {
+test('refresh seeds older PRs and only announces new open external PRs once in order', async () => {
   const { channel, messages, request } = workspace();
-  const pull = { ...feedback.issue, author_association: 'FIRST_TIME_CONTRIBUTOR' };
-  const event = { action: 'opened', repository: opened.repository, pull_request: pull };
-  await announceGitHub('pull_request_target', event, channel, request);
-  await announceGitHub('pull_request_target', event, channel, request);
+  await refresh(data, channel, request);
   assert.equal(messages.length, 1);
-  assert.match(messages[0].blocks[0].text.text, /pull\/42\|New pull request/);
-  assert.equal(messages[0].blocks[1].text.type, 'plain_text');
-  assert.doesNotMatch(JSON.stringify(messages[0]), /Private diagnostic details/);
-  for (const change of [
-    { action: 'edited' },
-    { pull_request: { ...pull, author_association: 'OWNER' } },
-    { pull_request: { ...pull, user: { ...reporter, type: 'Bot' } } },
-  ]) {
-    assert.equal(await announceGitHub('pull_request_target', { ...event, ...change }, channel, assert.fail), 'ignored');
-  }
+
+  const nodes = [
+    { ...externalPull, number: 57, state: 'CLOSED' },
+    { ...externalPull, number: 56, author: { __typename: 'Bot' } },
+    { ...externalPull, number: 55, authorAssociation: 'OWNER' },
+    { ...externalPull, number: 54, authorAssociation: 'MEMBER' },
+    { ...externalPull, number: 53 },
+    { ...externalPull, number: 52, isDraft: true },
+    externalPull,
+  ];
+  const updated = snapshot(store, { ...github, recentPulls: { totalCount: nodes.length, nodes } });
+
+  assert.equal(await refresh(updated, channel, request), 'updated');
+  assert.equal(messages.length, 3);
+  assert.match(messages[1].blocks[0].text.text, /pull\/52\|New pull request #52.*contributor/);
+  assert.equal(messages[1].blocks[1].text.type, 'plain_text');
+  assert.match(messages[2].blocks[0].text.text, /pull\/53\|New pull request #53/);
+
+  await announceReplies([{ id: 810001, number: 3, author: 'Tester', preview: 'Hello' }], channel, request);
+  assert.equal(await refresh(data, channel, request), 'unchanged');
+  const reopened = { ...updated, recentPulls: [{ ...externalPull, number: 57 }] };
+  assert.equal(await refresh(reopened, channel, request), 'unchanged');
+  assert.equal(messages.length, 4);
+  assert.equal(await lastReply(channel, request), 810001);
+});
+
+test('retry after a PR announcement and failed pin update does not repeat the message', async () => {
+  const { channel, messages, request } = workspace();
+  await refresh({ ...data, recentPulls: [] }, channel, request);
+
+  await assert.rejects(refresh(data, channel, async (method, body) => {
+    if (method === 'chat.update') {
+      throw new Error('interrupted');
+    }
+
+    return await request(method, body);
+  }), /interrupted/);
+
+  assert.equal(messages.length, 2);
+  assert.equal(await refresh(data, channel, request), 'updated');
+  assert.equal(await refresh(data, channel, request), 'unchanged');
+  assert.equal(messages.length, 2);
 });
 
 test('failed release alerts link to the attempt and ignore successes and unrelated workflows', async () => {

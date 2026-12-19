@@ -50,6 +50,10 @@ async function readRepository() {
         totalCount
         nodes { number title isDraft }
       }
+      recentPulls: pullRequests(first: 50, orderBy: {field: CREATED_AT, direction: DESC}) {
+        totalCount
+        nodes { number title isDraft state createdAt authorAssociation author { __typename login } }
+      }
       releases(first: 50, orderBy: {field: CREATED_AT, direction: DESC}) {
         nodes { tagName tagCommit { oid } description isDraft isPrerelease }
       }
@@ -81,6 +85,12 @@ export function snapshot(data, github) {
     return Date.parse(b.activity) - Date.parse(a.activity);
   });
   validateList(github.pullRequests, 10, 'pull request');
+  validateList(github.recentPulls, 50, 'pull request');
+
+  // Include closed PRs so a later reopen cannot look like a new contribution.
+  const recentPulls = github.recentPulls.nodes.toSorted((a, b) => {
+    return a.number - b.number;
+  });
 
   const releases = github.releases.nodes.filter((release) => {
     return !release.isDraft && /^v\d+\.\d+\.\d+$/.test(release.tagName) && /^[a-f0-9]{40}$/.test(release.tagCommit?.oid);
@@ -92,6 +102,7 @@ export function snapshot(data, github) {
     master: version(manifest.version),
     issues,
     pulls: github.pullRequests,
+    recentPulls,
   };
 }
 

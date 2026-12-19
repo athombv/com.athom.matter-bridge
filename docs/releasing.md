@@ -123,8 +123,14 @@ is independent of this setting.
 | `fixed in test` | The fix is available on the test channel and awaits stable. |
 | `enhancement` | A feature request has no active work yet. |
 
-New issues, external pull requests and failed version, publish or release runs
-get a channel message. External issue authors’ replies go to the corresponding
+New issues and failed version, publish or release runs get a channel message.
+The dashboard also checks the 50 newest pull requests on each refresh. It
+announces new external PRs that are still open, skipping existing PRs on the
+first refresh. PR validation requests and pushes to master trigger a refresh.
+The twice-hourly schedule picks up other changes, including edits and closures.
+Slack reads PR metadata from GitHub and runs only the dashboard code on master.
+
+External issue authors’ replies go to the corresponding
 thread. On issues marked `awaiting feedback`, other external testers can reply
 too. The first qualifying reply to an older issue creates a parent if needed.
 Member, collaborator, bot and PR comments do not generate alerts. Community
