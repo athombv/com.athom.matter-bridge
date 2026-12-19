@@ -69,11 +69,11 @@ test('light commands forward transition durations to the source in milliseconds'
   const commands = [
     ['LevelControl', 'moveToLevel', { level: 100, transitionTime: 15, optionsMask: {}, optionsOverride: {} }, ['dim'], 1500],
     ['LevelControl', 'moveToLevelWithOnOff', { level: 150, transitionTime: 20, optionsMask: {}, optionsOverride: {} }, ['onoff', 'dim'], 2000],
-    ['LevelControl', 'moveToLevelWithOnOff', { level: 0, transitionTime: 20, optionsMask: {}, optionsOverride: {} }, ['onoff', 'dim'], 2000],
-    ['ColorControl', 'moveToHueAndSaturation', { hue: 20, saturation: 40, transitionTime: 30, optionsMask: {}, optionsOverride: {} }, ['onoff', 'light_hue', 'light_saturation'], 3000],
-    ['ColorControl', 'moveToColorTemperature', { colorTemperatureMireds: 215, transitionTime: 5, optionsMask: {}, optionsOverride: {} }, ['onoff', 'light_temperature'], 500],
+    ['ColorControl', 'moveToHueAndSaturation', { hue: 20, saturation: 40, transitionTime: 30, optionsMask: {}, optionsOverride: {} }, ['light_hue', 'light_saturation'], 3000],
+    ['ColorControl', 'moveToColorTemperature', { colorTemperatureMireds: 215, transitionTime: 5, optionsMask: {}, optionsOverride: {} }, ['light_temperature'], 500],
     ['LevelControl', 'moveToLevel', { level: 50, transitionTime: 0, optionsMask: {}, optionsOverride: {} }, ['dim'], 0],
     ['LevelControl', 'moveToLevel', { level: 70, transitionTime: null, optionsMask: {}, optionsOverride: {} }, ['dim'], 0],
+    ['LevelControl', 'moveToLevelWithOnOff', { level: 0, transitionTime: 20, optionsMask: {}, optionsOverride: {} }, ['onoff', 'dim'], 2000],
   ];
 
   for (const [cluster, name, fields, capabilities, duration] of commands) {
@@ -93,6 +93,10 @@ test('light commands forward transition durations to the source in milliseconds'
     }
   }
 
+  // Wait for the final level command's Off report before checking the next On report.
+  await harness.expectReport(endpoint, 'OnOff', 'onOff', false);
+  device.emit('onoff', true);
+  await harness.expectReport(endpoint, 'OnOff', 'onOff', true);
   device.rejectWrites = true;
   await assert.rejects(harness.invoke(endpoint, 'LevelControl', 'moveToLevel', {
     level: 90, transitionTime: 10, optionsMask: {}, optionsOverride: {},

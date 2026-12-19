@@ -21,7 +21,15 @@ test('device-only updates initialize selected devices when ready and ignore subs
   });
   const endpoints = [];
   const initialized = [];
-  t.mock.method(server, '__initEndpoint', async (updatedDevice) => { endpoints.push(updatedDevice.id); });
+  t.mock.method(server, '__initEndpoint', async (updatedDevice) => {
+    endpoints.push(updatedDevice.id);
+    server.deviceEndpoints[updatedDevice.id] = {
+      state: { bridgedDeviceBasicInformation: { nodeLabel: updatedDevice.name, reachable: false } },
+      async set({ bridgedDeviceBasicInformation }) {
+        Object.assign(this.state.bridgedDeviceBasicInformation, bridgedDeviceBasicInformation);
+      },
+    };
+  });
   t.mock.method(server, '__initDevice', async (updatedDevice) => {
     initialized.push(updatedDevice.id);
     server.deviceEndpointInstances[updatedDevice.id] = new Set();

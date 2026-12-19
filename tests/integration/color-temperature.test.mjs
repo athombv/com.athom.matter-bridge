@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { ColorControl } from '@matter/main/clusters/color-control';
+import { OnOff } from '@matter/main/clusters/on-off';
 import { createBridge } from './support/bridge.mjs';
 import { eventually } from './support/eventually.mjs';
 
@@ -25,6 +26,19 @@ test('color temperature uses the Homey fallback range in both directions', { tim
       for (const [source, expected] of [[0, 153], [1, 400], [null, 250], [0.75, 338]]) {
         await matter.expectUpdate(homey, device, 'light_temperature', source, cluster, 'colorTemperatureMireds', expected, { report: true });
       }
+
+      // These lights start off. Without ExecuteIfOff, a color command must leave them alone.
+      const powerPath = await matter.path(device, OnOff.Cluster, 'onOff');
+      assert.equal(await matter.value(powerPath), false);
+      await homey.control(device, { operation: 'clear-commands' });
+      await matter.command(device, cluster, 'moveToColorTemperature', {
+        colorTemperatureMireds: 200, transitionTime: 0, optionsMask: {}, optionsOverride: {},
+      });
+      assert.deepEqual((await homey.fixture(device)).commands, []);
+      assert.equal(await matter.value(temperaturePath), 338);
+      assert.equal(await matter.value(powerPath), false);
+
+      await matter.expectUpdate(homey, device, 'onoff', true, OnOff.Cluster, 'onOff', true, { report: true });
 
       // SHS applies the standard capability's two-decimal precision before calling the driver.
       for (const [requestedMireds, expectedHomey, expectedMireds] of [[153, 0, 153], [370, 0.88, 370], [400, 1, 400]]) {

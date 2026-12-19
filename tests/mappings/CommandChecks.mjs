@@ -195,7 +195,6 @@ export class CommandChecks {
       case 'ColorControl': {
         const mode = operation.name === 'moveToColorTemperature' ? 2 : 0;
         const result = [
-          ['OnOff', 'onOff', true],
           ['ColorControl', 'colorMode', mode],
           ['ColorControl', 'enhancedColorMode', mode],
         ];

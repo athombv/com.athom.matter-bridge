@@ -62,13 +62,13 @@ const hueCommand = command(
   'ColorControl',
   'moveToHueAndSaturation',
   { hue: 127, saturation: 127, transitionTime: 0, optionsMask: {}, optionsOverride: {} },
-  { onoff: true, light_hue: 0.5, light_saturation: 0.5 },
+  { light_hue: 0.5, light_saturation: 0.5 },
 );
 const temperatureCommand = command(
   'ColorControl',
   'moveToColorTemperature',
   { colorTemperatureMireds: 400, transitionTime: 0, optionsMask: {}, optionsOverride: {} },
-  { onoff: true, light_temperature: 1 },
+  { light_temperature: 1 },
 );
 
 export const mappings = [

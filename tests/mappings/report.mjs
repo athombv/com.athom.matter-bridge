@@ -54,6 +54,11 @@ try {
   failed = true;
 }
 const phases = [
+  'off lights honor ExecuteIfOff for direct brightness and color commands',
+  'aggregate power does not create an extra switch alongside independent channels',
+  'a device becoming ready during startup is initialized exactly once',
+  'a completed close that reports an error still allows immediate re-sharing',
+  'an unfinished close keeps the selection available for retry',
   'unsharing during the last controller reset removes the endpoint and permits sharing again',
   'bridge mapping contracts through a Matter controller',
   'every mapping restores current Homey state with an existing pairing',

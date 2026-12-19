@@ -350,3 +350,44 @@ test('a cover with position and movement capabilities preserves its endpoint and
     { capabilityId: 'windowcoverings_set', value: 0 },
   ]);
 });
+
+test('off lights honor ExecuteIfOff for direct brightness and color commands', { timeout: 30000 }, async (t) => {
+  const color = structuredClone(light);
+  color.capabilities.onoff.value = false;
+  const dimmer = { id: 'dimmer', class: 'light', capabilities: { dim: { value: 0, setable: true } } };
+  const harness = await BridgeHarness.create([color, dimmer]);
+  t.after(async () => { await harness.close(); });
+
+  for (const [id, cluster, name, fields] of [
+    [dimmer.id, 'LevelControl', 'moveToLevel', { level: 130 }],
+    [color.id, 'LevelControl', 'moveToLevel', { level: 130 }],
+    [color.id, 'ColorControl', 'moveToColorTemperature', { colorTemperatureMireds: 200 }],
+    [color.id, 'ColorControl', 'moveToHueAndSaturation', { hue: 10, saturation: 80 }],
+  ]) {
+    const device = harness.devices[id];
+    const endpoint = harness.endpoint(id);
+    for (const optionsMask of [{}, { executeIfOff: true }]) {
+      await harness.invoke(endpoint, cluster, name, {
+        ...fields, transitionTime: 0, optionsMask, optionsOverride: { executeIfOff: false },
+      });
+      assert.deepEqual(device.writes, [], name);
+      assert.equal(await harness.read(endpoint, 'OnOff', 'onOff'), false);
+    }
+  }
+
+  const endpoint = harness.endpoint(color.id);
+  await harness.invoke(endpoint, 'ColorControl', 'moveToColorTemperature', {
+    ...options, colorTemperatureMireds: 200, transitionTime: 5,
+  });
+  await harness.expectReport(endpoint, 'ColorControl', 'colorTemperatureMireds', 200);
+  assert.equal(await harness.read(endpoint, 'OnOff', 'onOff'), false);
+  assert.deepEqual(harness.devices[color.id].writes, [
+    { capabilityId: 'light_temperature', value: 47 / 247, opts: { duration: 500 } },
+    { capabilityId: 'light_mode', value: 'temperature' },
+  ]);
+  await harness.invoke(harness.endpoint(dimmer.id), 'LevelControl', 'moveToLevelWithOnOff', {
+    level: 254, transitionTime: 0, optionsMask: {}, optionsOverride: {},
+  });
+  await harness.expectReport(harness.endpoint(dimmer.id), 'OnOff', 'onOff', true);
+  assert.deepEqual(harness.devices.dimmer.writes, [{ capabilityId: 'dim', value: 1, opts: { duration: 0 } }]);
+});
