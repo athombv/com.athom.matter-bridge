@@ -23,7 +23,7 @@ under the ignored `tests/mappings/artifacts/` directory, not in this public temp
 | Other lights | On/off, low and full brightness where supported, warm/cool limits where supported. |
 | Socket | On/off from both apps; power display follows a safely observed load change where supported. |
 | Thermostat | Supported modes only; fractional setpoints; separate cooling target where supported. Use safe operating values appropriate to the installation. |
-| Tuya Local AC with one target | Select Auto in Homey and in Apple Home. Check that the other app follows. Move each end of the range separately and confirm the single Homey target follows the midpoint away from the device limits. Switch back to Heat or Cool and check that the target stays the same. |
+| Tuya Local AC with one target | Identify the same bridged device in both apps. Start in Cool at 22 °C. Select Auto in Apple Home and check the Homey mode before touching either control. Try Low first, then High. Check the range again after Homey reports its target. Away from the device limits, Auto should show the target ±1 °C. Repeat from Homey and check that switching back to Heat or Cool preserves the target. |
 | Cover | Open, close, position where supported; stop only if the source exposes it. Confirm direction and displayed position. |
 | Lock | Observe an existing state change and confirm polarity. Exercise commands only when convenient and safe for the person present. |
 | Sensors | Compare displayed values and units with Homey; observe a normal change. Do not deliberately create smoke, gas, or other hazardous conditions. |
