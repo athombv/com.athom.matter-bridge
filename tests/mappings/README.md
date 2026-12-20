@@ -249,6 +249,13 @@ The support classifier is checked against actual source subscriptions for every 
 Incomplete hue/saturation metadata retains basic light control and is shown as unshared color
 capabilities; the bridge does not advertise an unusable Color Control cluster.
 
+An explicit `getable: false` on Homey's `onoff` rules out a stateful Matter switch,
+even if Homey has cached a value. The bridge skips that capability on its own channel.
+It keeps readable sibling switches, measurements and independent controls. A dimmer
+can still derive on/off from brightness. A metered socket keeps its power reading on
+the existing main endpoint. See `tests/mapping-write-only-power.test.mjs`.
+A null reading alone does not establish that a switch is write-only.
+
 Matter occupancy, Boolean State, OnOff and smoke alarm fields cannot encode an unknown boolean.
 For these mapped capabilities, null or non-boolean readings normally retain the last attribute value and
 set the bridged parent's Reachable attribute to false. This applies to the **whole bridged device**,
@@ -328,7 +335,7 @@ permits bases from this catalog and the verified Homey OS extensions recorded se
 declared support still requires behavioral contracts. Generic `number.*`, `boolean.*` and
 vendor-specific fields are excluded from this catalog. The [Tuya Local AC adapter](../../lib/mappings/CapabilityGroups.mjs)
 uses a driver-specific `ac_mode` only when there is no standard thermostat mode, the
-readable and writable mode supports cooling, and power is writable. It has
+readable and writable mode supports cooling, and power is readable and writable. It has
 [separate protocol tests](../mapping-air-conditioner.test.mjs) outside the manifest.
 
 In Auto, a Tuya Local AC with heating, cooling and one writable target exposes two linked
@@ -339,6 +346,11 @@ the target. The AC decides when to heat or cool. The displayed range does not de
 the AC's physical switching thresholds. Devices with separate heating and cooling targets
 keep their independent controls. Tests cover a delayed mode confirmation, a power report arriving
 first and a controller writing both mode and temperature in one transaction.
+
+Controllers can read both setpoints before switching modes. For the same 27 °C target,
+Cool reports 25–27 °C and Heat reports 27–29 °C. Only the active end controls the AC
+in these modes. At the minimum cooling target or maximum heating target the two values
+can coincide because both must stay within the device limits.
 
 PM1 uses the numeric PM1 Concentration Measurement cluster in µg/m³. Voltage and current use
 Electrical Power Measurement in mV and mA. Wrong units, nonnumeric metadata and write-only metadata

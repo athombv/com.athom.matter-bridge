@@ -103,6 +103,12 @@ export class DevicesPanel {
         }).join(', ');
         omitted.textContent = `Not shared: ${titles}.`;
         details.appendChild(omitted);
+
+        if (unsupportedCapabilities.some(({ writeOnly }) => { return writeOnly; })) {
+          const note = this.document.createElement('p');
+          note.textContent = 'Homey can send a power command but cannot read the power state. Matter needs that state to share a switch.';
+          details.appendChild(note);
+        }
       }
 
       if (hasNumericAirQuality) {

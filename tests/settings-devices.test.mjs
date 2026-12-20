@@ -124,3 +124,13 @@ test('zones and devices sort naturally without changing selections or the source
   input.dispatchEvent(new document.defaultView.Event('change'));
   assert.deepEqual(writes, [['POST', '/devices/disable', { deviceId: 'first' }]]);
 });
+
+test('sharing details explain why a write-only power switch is omitted', (t) => {
+  const device = structuredClone(unsupported);
+  device.support.unsupportedCapabilities = [{ id: 'onoff', title: 'Power', writeOnly: true }];
+  const { document } = setup(t, [device]);
+  const details = document.querySelector('.device-support');
+  assert.match(details.textContent, /Not shared: Power/);
+  assert.match(details.textContent, /cannot read the power state/);
+  assert.equal(document.querySelector('.device input').disabled, true);
+});
