@@ -118,5 +118,8 @@
   },
   "0.10.11": {
     "en": "Matter Bridge now skips power switches whose state Homey can't read. You can still share other supported features. We've improved the temperature controls for Tuya Local air conditioners with a single target.\n\nDevices keep their Matter endpoint numbers when shared again. We've fixed issues with timers, dimming, colors, Fahrenheit and curtains.\n\nYou can now share light groups, fan speed, leak sensors, battery levels and more energy readings. Existing pairings stay in place."
+  },
+  "0.10.12": {
+    "en": "Fixed an issue where shared devices could disappear from Matter controllers when Homey restarted. Previously shared controls can now stay visible while their Homey apps start up."
   }
 }
