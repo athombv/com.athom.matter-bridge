@@ -4,7 +4,8 @@ import { OnOff } from '@matter/main/clusters/on-off';
 import { LevelControl } from '@matter/main/clusters/level-control';
 import { ElectricalPowerMeasurement } from '@matter/main/clusters/electrical-power-measurement';
 import { Thermostat } from '@matter/main/clusters/thermostat';
-import { APP_ID } from '../../scripts/integration/config.mjs';
+import { BridgedDeviceBasicInformation } from '@matter/main/clusters/bridged-device-basic-information';
+import { APP_ID, FIXTURE_APP_ID } from '../../scripts/integration/config.mjs';
 import { loadInitialState } from '../../settings/startup.mjs';
 import { createBridge } from './support/bridge.mjs';
 import { eventually } from './support/eventually.mjs';
@@ -74,4 +75,52 @@ test('restart restores current Homey state without re-pairing or sending device 
     }, false);
     t.diagnostic(`Restart ${cycle + 1}: retained pairing, current values, renamed label, subscription and command checked`);
   }
+
+  // Simulate Homey starting the bridge before the app that owns the devices.
+  const info = BridgedDeviceBasicInformation.Cluster;
+  const reachability = { clusterId: info.id, attributeId: info.attributes.reachable.id };
+  const parents = await matter.read([reachability]);
+  assert.equal(parents.length, devices.length);
+  const identity = await matter.read(['vendorName', 'productName', 'serialNumber', 'uniqueId'].map((name) => {
+    return { clusterId: info.id, attributeId: info.attributes[name].id };
+  }));
+  assert.equal(identity.length, devices.length * 4);
+  await matter.disconnect();
+  await homey.stopBridge();
+  const fixtureApp = `/manager/apps/app/${FIXTURE_APP_ID}`;
+  await homey.request(`${fixtureApp}/disable`, { method: 'PUT' });
+  try {
+    await eventually('The driver must be unavailable during bridge startup', async () => {
+      const device = await homey.request(`/manager/devices/device/${light.id}`);
+      return device.ready;
+    }, false);
+    await homey.startBridge();
+    await matter.reconnect();
+    for (const { path } of parents) {
+      assert.equal(await matter.value(path), false);
+    }
+    for (const { path, value } of identity) {
+      assert.equal(await matter.value(path), value);
+    }
+    assert.deepEqual(await matter.path(light, LevelControl.Cluster, 'currentLevel'), level);
+    assert.deepEqual(await matter.path(socket, ElectricalPowerMeasurement.Cluster, 'activePower'), power);
+    assert.deepEqual(await matter.path(thermostat, Thermostat.Cluster, 'occupiedHeatingSetpoint'), setpoint);
+  } finally {
+    await homey.request(`${fixtureApp}/enable`, { method: 'PUT' });
+  }
+
+  for (const { path } of parents) {
+    await eventually('The original parent must become reachable', async () => {
+      return await matter.value(path);
+    }, true, 30000);
+  }
+  for (const device of devices) {
+    assert.deepEqual((await homey.fixture(device)).commands, []);
+  }
+  const next = !(await matter.value(onOff));
+  await matter.expectUpdate(homey, light, 'onoff', next, OnOff.Cluster, 'onOff', next, { report: true });
+  await matter.command(light, OnOff.Cluster, next ? 'off' : 'on');
+  await eventually('The restored endpoint must still operate the light', async () => {
+    return await homey.value(light.id, 'onoff');
+  }, !next);
 });

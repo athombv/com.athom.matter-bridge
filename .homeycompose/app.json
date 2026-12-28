@@ -1,6 +1,6 @@
 {
   "id": "com.athom.matter-bridge",
-  "version": "0.10.11",
+  "version": "0.10.12",
   "compatibility": ">=12.9.0",
   "sdk": 3,
   "platforms": [
