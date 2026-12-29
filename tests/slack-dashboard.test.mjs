@@ -266,7 +266,84 @@ test('a new test and its stable promotion each get one announcement, even after 
   assert.doesNotMatch(JSON.stringify(messages[0]), /Test/);
 });
 
+test('certification updates only the overview until the same test build goes live', async () => {
+  const { channel, request, messages, edits, topics } = channelWorkspace();
+  await refresh(data, channel, request, tabs);
+  const check = { id: 11, head_sha: data.test.commit, conclusion: 'success' };
+
+  for (const [state, expected] of [
+    ['in_review', 'Certification in review'],
+    ['test', 'Collecting feedback'],
+    ['in_review', 'Certification in review'],
+    ['reviewed_approved', 'Certification approved'],
+  ]) {
+    const testBuild = { ...store.testBuild, state, stateChangedAt: '2026-04-02' };
+    const current = snapshot({ ...store, testBuild }, github);
+    current.validation = validationFor(current.test, check);
+    const before = edits.length;
+
+    await refresh(current, channel, request, tabs);
+    assert.equal(await refresh(current, channel, request, tabs), 'unchanged');
+
+    assert.equal(edits.length, before + 1);
+    assert.equal(edits.at(-1).id, tabs.overview);
+    const overview = edits.at(-1).content;
+    assert.ok(overview.includes(expected));
+    assert.match(overview, /Updated \|/);
+    assert.match(overview, /2 Apr 2026/);
+    assert.match(overview, /\[Passed\].*actions\/runs\/11/);
+    assert.match(overview, /compare\/v1\.0\.0\.\.\.v1\.1\.0/);
+    assert.equal(topics.length, 0);
+    assert.equal(messages.length, 1);
+  }
+
+  const liveBuild = { ...store.testBuild, state: 'live', stateChangedAt: '2026-04-03' };
+  const promoted = snapshot({
+    ...store, liveBuild, liveVersion: liveBuild.version, testBuild: null, testVersion: null,
+  }, github);
+
+  await refresh(promoted, channel, request, tabs);
+  await refresh(promoted, channel, request, tabs);
+
+  assert.equal(messages.length, 2);
+  assert.match(messages[1].text, /v1\.1\.0 is now on Stable/);
+  assert.match(edits.at(-1).content, /No separate test build/);
+});
+
+test('rejected builds stay on Test until replaced without repeating the announcement', async () => {
+  const { channel, request, messages, edits } = channelWorkspace();
+  await refresh(data, channel, request, tabs);
+  const testBuild = { ...store.testBuild, state: 'reviewed_rejected' };
+
+  await refresh(snapshot({ ...store, testBuild }, github), channel, request, tabs);
+
+  assert.match(edits.at(-1).content, /Certification rejected/);
+  assert.match(messages[0].text, /Test v1\.1\.0/);
+  assert.equal(messages.length, 1);
+
+  const next = { ...store.testBuild, id: 3, version: '1.1.1' };
+  const replacement = snapshot({ ...store, testBuild: next, testVersion: next.version }, github);
+
+  await refresh(replacement, channel, request, tabs);
+  await refresh(replacement, channel, request, tabs);
+
+  assert.equal(messages.length, 2);
+  assert.match(messages[1].text, /v1\.1\.1 is available for testing/);
+});
+
 test('inconsistent Store states and invalid versions are rejected before publishing', () => {
+  for (const state of ['waiting_for_files', 'processing', 'processing_failed', 'draft', 'superseded', 'live', 'unknown', undefined]) {
+    assert.throws(() => {
+      snapshot({ ...store, testBuild: { ...store.testBuild, state } }, github);
+    }, /Inconsistent test/);
+  }
+
+  assert.throws(() => {
+    snapshot({ ...store, liveBuild: { ...store.liveBuild, state: 'reviewed_approved' } }, github);
+  }, /Inconsistent live/);
+  assert.throws(() => {
+    snapshot({ ...store, testVersion: '1.1.1', testBuild: { ...store.testBuild, state: 'in_review' } }, github);
+  }, /Inconsistent test/);
   assert.throws(() => {
     snapshot({ ...store, testBuild: null }, github);
   }, /Inconsistent test/);
