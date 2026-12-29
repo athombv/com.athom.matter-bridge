@@ -23,7 +23,7 @@ function overviewCanvas(data) {
   const lines = [
     '## Matter Bridge',
     '',
-    '| Channel | Version | Build | Published |',
+    '| Channel | Version | Build | Updated |',
     '| --- | --- | --- | --- |',
   ];
 
@@ -44,7 +44,14 @@ function overviewCanvas(data) {
 
   const release = data.test ?? data.stable;
   const track = data.test ? 'Test' : 'Stable';
-  const status = data.test ? `Collecting feedback on v${release.version}` : 'No separate test build';
+  let status = 'No separate test build';
+
+  if (data.test?.certification) {
+    status = `Certification ${data.test.certification} for v${release.version}`;
+  } else if (data.test) {
+    status = `Collecting feedback on v${release.version}`;
+  }
+
   const pulls = data.pulls;
   const stats = [
     `[${issueCount(data.issues.totalCount)}](${repo}/issues)`,

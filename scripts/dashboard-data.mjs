@@ -5,6 +5,13 @@ const run = promisify(execFile);
 const app = 'com.athom.matter-bridge';
 const store = `https://apps-api.athom.com/api/v1/app/${app}`;
 
+// The Store keeps the same build on Test throughout certification.
+const certificationStates = new Map([
+  ['in_review', 'in review'],
+  ['reviewed_approved', 'approved'],
+  ['reviewed_rejected', 'rejected'],
+]);
+
 if (import.meta.main) {
   const [data, github] = await Promise.all([readStore(), readRepository()]);
   const result = snapshot(data, github);
@@ -125,18 +132,25 @@ function validateList({ totalCount, nodes }, limit, kind) {
   }
 }
 
-function build(value, state, expectedVersion, releases) {
-  if (value?.state !== state || value.version !== expectedVersion) {
-    throw new Error(`Inconsistent ${state} Store build.`);
+function build(value, channel, expectedVersion, releases) {
+  const certification = channel === 'test' ? certificationStates.get(value?.state) : undefined;
+  const onChannel = value?.state === channel || certification !== undefined;
+
+  if (!onChannel || value.version !== expectedVersion) {
+    throw new Error(`Inconsistent ${channel} Store build.`);
   }
 
   if (!Number.isSafeInteger(value.id) || value.id < 1) {
-    throw new Error(`Invalid ${state} build number.`);
+    throw new Error(`Invalid ${channel} build number.`);
   }
 
   const date = new Date(value.stateChangedAt).toISOString().slice(0, 10);
   const notes = value.changelog?.en?.trim() || 'No release notes available.';
   const result = { id: value.id, version: version(value.version), date, notes };
+
+  if (certification) {
+    result.certification = certification;
+  }
 
   // A version string alone cannot identify the uploaded commit.
   const current = releases.find((release) => {
@@ -149,7 +163,7 @@ function build(value, state, expectedVersion, releases) {
   result.commit = current.tagCommit.oid;
   let previousId = 0;
   for (const release of releases) {
-    if (state === 'live' && release.isPrerelease) {
+    if (channel === 'live' && release.isPrerelease) {
       continue;
     }
 

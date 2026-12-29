@@ -107,6 +107,10 @@ is independent of this setting.
 - Put the changes specific to a new test build in the first paragraph of its
   English Store changelog. Slack uses that paragraph for test announcements.
   Stable announcements and Overview use the complete changelog.
+- Overview keeps the test build visible during review and after approval or
+  rejection. **Updated** shows the last Store state change. Withdrawing a
+  submission returns the build to testing. None of these transitions repeats
+  the test announcement. Promotion to stable gets its own announcement.
 - Overview shows validation only when the GitHub release tag and Homey build
   number match the Store and the workflow ran on that exact commit. This covers
   the **Validate Homey App** workflow. Controller testing is a separate check.
