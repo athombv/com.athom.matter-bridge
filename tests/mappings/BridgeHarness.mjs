@@ -206,6 +206,10 @@ export class BridgeHarness {
         }
       },
     });
+
+    assert.equal(peer.descriptor.operationalAddress?.port, this.bridge.serverNode.state.network.operationalPort,
+      'The controller must subscribe to its own test bridge');
+
     const initialReports = await this.readRaw();
 
     for (const report of initialReports) {

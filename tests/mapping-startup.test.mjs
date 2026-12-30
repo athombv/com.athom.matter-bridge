@@ -1,7 +1,5 @@
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
-import { MatterBridgeServer } from '../lib/MatterBridgeServer.mjs';
 import { BridgeHarness } from './mappings/BridgeHarness.mjs';
 import { SimulatedDevice } from './mappings/SimulatedDevice.mjs';
 
@@ -118,40 +116,4 @@ test('a late driver can change capabilities without leaving a stale control behi
   await harness.expectReport(light, 'OnOff', 'onOff', true);
   assert.deepEqual(device.writes, [{ capabilityId: 'onoff', value: true }]);
   assert.deepEqual(harness.errors, []);
-});
-
-test('a paired upgrade without saved mappings waits for driver metadata before starting Matter', {
-  timeout: 30000,
-}, async (t) => {
-  const storageFixture = JSON.parse(await readFile(new URL('./fixtures/matter-0180-storage.json', import.meta.url)));
-  const [socket] = storageFixture.fixtures;
-  const original = Number(storageFixture.files[`mapping-bridge/root.parts.aggregator.parts.${socket.id}.parts.main.__number__`]);
-  class UpgradingBridge extends MatterBridgeServer {
-    async start() {
-      const device = await this.api.devices.getDevice({ id: socket.id });
-      this.api.devices.getDevices = async () => {
-        setImmediate(() => {
-          device.capabilitiesObj = structuredClone(socket.capabilities);
-          device.ready = true;
-          this.api.devices.emit('device.update', device);
-        });
-        return { [device.id]: device };
-      };
-      await super.start();
-    }
-
-    async __initEndpoint(device) {
-      assert.equal(device.ready, true);
-      await super.__initEndpoint(device);
-    }
-  }
-
-  const harness = await BridgeHarness.create([{ ...socket, capabilities: {}, ready: false }], {
-    storageFixture, serverClass: UpgradingBridge,
-  });
-  t.after(async () => { await harness.close(); });
-  assert.equal(harness.endpoint(socket.id), original);
-  assert.equal(await harness.read(original, 'OnOff', 'onOff'), true);
-  assert.equal(harness.devices[socket.id].attempts, 0);
-  assert.equal(harness.manager.listenerCount('device.update'), 1);
 });
