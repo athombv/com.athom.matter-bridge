@@ -6,9 +6,12 @@ import { test } from 'node:test';
 import { Environment, fromJson, ServerNode, StorageManager } from '@matter/main';
 import { PeerAddress, SessionManager } from '@matter/main/protocol';
 import { SubscriptionsServer } from '@matter/node/behaviors/system/subscriptions';
+import { MatterBridgeServer } from '../lib/MatterBridgeServer.mjs';
 import { BridgeHarness } from './mappings/BridgeHarness.mjs';
 import { eventually } from './mappings/eventually.mjs';
 
+// Keep tests that start this fixture in this file so they run sequentially.
+// Separate storage directories still advertise the same Matter node on the network.
 const fixture = JSON.parse(await readFile(new URL('./fixtures/matter-0180-storage.json', import.meta.url)));
 const legacyRecords = fromJson(fixture.files['mapping-bridge/sessions.resumptionRecords']);
 const legacySubscriptions = fromJson(fixture.files['mapping-bridge/root.subscriptions.subscriptions']);
@@ -122,4 +125,43 @@ test('0.18.0 storage reconnects without pairing and retains names, identities an
     await harness.expectReport(fixture.child, 'OnOff', 'onOff', restart);
     assert.deepEqual(harness.errors, []);
   }
+});
+
+test('a paired upgrade without saved mappings waits for driver metadata before starting Matter', {
+  timeout: 30000,
+}, async (t) => {
+  const [socket] = fixture.fixtures;
+
+  class UpgradingBridge extends MatterBridgeServer {
+    async start() {
+      const device = await this.api.devices.getDevice({ id: socket.id });
+      this.api.devices.getDevices = async () => {
+        setImmediate(() => {
+          device.capabilitiesObj = structuredClone(socket.capabilities);
+          device.ready = true;
+          this.api.devices.emit('device.update', device);
+        });
+        return { [device.id]: device };
+      };
+      await super.start();
+    }
+
+    async __initEndpoint(device) {
+      assert.equal(device.ready, true);
+      await super.__initEndpoint(device);
+    }
+  }
+
+  const harness = await BridgeHarness.create([{ ...socket, capabilities: {}, ready: false }], {
+    storageFixture: fixture,
+    serverClass: UpgradingBridge,
+  });
+  t.after(async () => {
+    await harness.close();
+  });
+
+  assert.equal(harness.endpoint(socket.id), fixture.child);
+  assert.equal(await harness.read(fixture.child, 'OnOff', 'onOff'), true);
+  assert.equal(harness.devices[socket.id].attempts, 0);
+  assert.equal(harness.manager.listenerCount('device.update'), 1);
 });

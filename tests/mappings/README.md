@@ -159,12 +159,14 @@ The test uses local IPv4 delivery. LAN multicast and physical controllers need s
 
 `mapping-storage-migration.test.mjs` loads [0.18.0 storage](../fixtures/README.md) before
 reconnecting, checks that the original peer records and subscription survive migration,
-and verifies that the paired controller can still operate the socket.
+and verifies that the paired controller can still operate the socket. It also checks startup
+without saved mappings. Keep tests using this paired fixture together so concurrent tests
+cannot discover another bridge with the same Matter identity.
 
 `mapping-startup.test.mjs` checks the first controller read after a restart with missing driver
-metadata, late changes to supported controls, recovery from a partial Homey device list and an
-upgrade from storage without saved mappings. Each parent stores the capability definitions and
-driver labels needed to rebuild its children while unreachable. The saved mapping excludes
+metadata, late changes to supported controls and recovery from a partial Homey device list.
+Each parent stores the capability definitions and driver labels needed to rebuild its
+children while unreachable. The saved mapping excludes
 readings and settings. If a previously shared device has neither a saved mapping nor capability
 metadata, the bridge waits up to 15 seconds across all such devices. Later readiness events
 can still add the controls, so that first upgrade can expose an incomplete device temporarily.
